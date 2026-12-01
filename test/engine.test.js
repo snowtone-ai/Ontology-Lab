@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { Lab } from '../server/engine.js';
+import { assist } from '../server/ai.js';
+
+function mutate(lab, role, value, status = 200) {
+  const result = lab.commit({ revision: lab.revision, ...value }, role);
+  assert.equal(result.status, status, result.error);
+  return result;
+}
+
+test('review and booking are transactional, shared across views, and survive reopening', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ontology-lab-'));
+  let lab;
+  try {
+    const db = join(dir, 'test.sqlite');
+    lab = new Lab(db);
+    const session = lab.detail('session', 'L-001');
+    const id = session.suggested[0].id;
+    const booking = { id, session: session.id };
+    const original = lab.summary().kpis.booked;
+    const denied = mutate(lab, 'observer', { ...booking, kind: 'book' }, 403);
+    assert.equal(lab.detail('trace', denied.trace).ok, 0);
+    mutate(lab, 'scheduler', { ...booking, kind: 'book' }, 409);
+    mutate(lab, 'fde', { kind: 'design', key: 'allowSchedulerReview', value: true });
+    mutate(lab, 'scheduler', { ...booking, kind: 'review' });
+    mutate(lab, 'fde', { kind: 'design', key: 'allowSchedulerReview', value: false });
+    assert.equal(lab.detail('session', 'L-001').requests[0].status, 'superseded');
+    mutate(lab, 'scheduler', { ...booking, kind: 'book' }, 409);
+    mutate(lab, 'clinician', { ...booking, kind: 'review' });
+    const expectedRevision = lab.revision;
+    mutate(lab, 'scheduler', { ...booking, kind: 'book' });
+    mutate(lab, 'scheduler', { ...booking, kind: 'book', revision: expectedRevision }, 409);
+    assert.equal(lab.summary().kpis.booked, original + 1);
+    lab.db.close();
+    lab = new Lab(db);
+    assert.equal(lab.detail('pathway', id).status, 'booked');
+    const roster = lab.detail('session', 'L-001').staff;
+    const absence = mutate(lab, 'fde', { kind: 'scenario', scenario: 'absence', id: roster });
+    assert.equal(lab.detail('session', 'L-001').availability, true);
+    const sync = mutate(lab, 'fde', { kind: 'run' });
+    assert.equal(lab.detail('session', 'L-001').availability, false);
+    assert.ok(lab.detail('trace', absence.trace).related.includes(sync.trace));
+    assert.ok(lab.detail('trace', sync.trace).events.some(e => Array.isArray(e.detail) && e.detail.some(s => s.id === 'L-001')));
+    assert.ok(lab.summary().kpis.held >= 1);
+    mutate(lab, 'fde', { kind: 'scenario', scenario: 'absence', id: roster, enabled: false });
+    mutate(lab, 'fde', { kind: 'run' });
+    assert.equal(lab.detail('session', 'L-001').availability, true);
+    mutate(lab, 'manager', { kind: 'advance', days: 7 });
+    mutate(lab, 'manager', { kind: 'complete', id: lab.detail('session', 'L-001').bookings[0].id });
+    assert.equal(lab.detail('pathway', id).status, 'completed');
+  } finally {
+    lab?.db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('writeback has requested, applied, and feed-confirmed lifecycle plus reversible design failure', () => {
+  const lab = new Lab(':memory:');
+  try {
+    const id = 'RTT-00001';
+    const wait = lab.summary().kpis.waiting;
+    const pending = lab.detail('session', 'L-001').suggested.find(path => path.reasons.length);
+    mutate(lab, 'fde', { kind:'save', name:'pending-removal starting point' });
+    mutate(lab, 'clinician', { kind:'alert', id:pending.id, outcome:'remove' });
+    assert.equal(lab.detail('session', 'L-001').suggested.some(path => path.id === pending.id), false);
+    assert.equal(mutate(lab, 'observer', { kind:'function', session:'L-001', id:pending.id }).result.eligible, false);
+    mutate(lab, 'fde', { kind:'restore', id:'pending-removal starting point' });
+    mutate(lab, 'clinician', { kind: 'alert', id, outcome: 'remove' });
+    const change = lab.state.writeback[0];
+    mutate(lab, 'quality', { kind: 'apply', id: change.id });
+    assert.equal(lab.state.writeback[0].status, 'applied');
+    assert.equal(lab.detail('pathway', id).status, 'waiting');
+    assert.equal(lab.page('raw', new URLSearchParams({ table: 'epr', q: id })).rows[0].status, 'removed');
+    assert.match(lab.exportSource('epr').split('\r\n')[1], /"RTT-00001".*"removed"/);
+    mutate(lab, 'fde', { kind: 'run' });
+    assert.equal(lab.state.writeback[0].status, 'confirmed');
+    assert.equal(lab.summary().kpis.waiting, wait - 1);
+    mutate(lab, 'fde', { kind: 'save', name: 'valid model' });
+    mutate(lab, 'fde', { kind: 'design', key: 'identity', value: 'direct' });
+    assert.equal(lab.summary().counts.ready, 0);
+    assert.equal(lab.detail('session', 'L-001').suggested.length, 0);
+    mutate(lab, 'fde', { kind: 'restore', id: 'valid model' });
+    assert.ok(lab.summary().counts.ready > 0);
+    assert.ok(lab.detail('session', 'L-001').suggested.length > 0);
+    const [before, , alternate] = lab.compare(14);
+    assert.equal(before.booked, alternate.booked);
+    assert.equal(before.utilization, alternate.utilization);
+    assert.ok(before.manualChecks > 0);
+    const candidate = lab.detail('session','L-001').suggested[0];
+    mutate(lab, 'scheduler', { kind:'requestChange', id:candidate.id, change:'availability', days:28 });
+    assert.ok(!lab.detail('session','L-001').suggested.some(row => row.id === candidate.id));
+    mutate(lab, 'quality', { kind:'apply', id:lab.state.writeback.at(-1).id });
+    mutate(lab, 'fde', { kind:'run' });
+    assert.equal(lab.state.writeback.at(-1).status, 'confirmed');
+    assert.equal(lab.detail('pathway', candidate.id).pendingUntil, 28);
+    const withHistory = 'RTT-00007';
+    const historical = lab.detail('pathway', withHistory).source.find(row => row.row.endsWith('-OLD'));
+    if (lab.detail('pathway', withHistory).status === 'waiting') {
+      mutate(lab, 'clinician', { kind:'alert', id:withHistory, outcome:'priority', priority:'P2' });
+      mutate(lab, 'quality', { kind:'apply', id:lab.state.writeback.at(-1).id });
+      mutate(lab, 'fde', { kind:'run' });
+      assert.deepEqual(lab.detail('pathway', withHistory).source.find(row => row.row.endsWith('-OLD')), historical);
+      assert.equal(lab.detail('pathway', withHistory).priority, 'P2');
+    }
+  } finally {
+    lab.db.close();
+  }
+});
+
+test('Gemini structured tools validate candidates, trace calls, and leave approval to roles', async () => {
+  const lab = new Lab(':memory:');
+  try {
+    const id = 'L-001';
+    const pathway = lab.detail('session', id).suggested[0].id;
+    const input = { revision: lab.revision, id, task:'recommend' };
+    let round = 0;
+    const mock = async request => {
+      round++;
+      if (round === 2) assert.equal(request.contents.at(-1).parts[1].functionResponse.response.candidates[0].id, pathway);
+      if (round === 3) return { text:'合成データに基づく候補です。' };
+      const calls = round === 1 ? [{ name:'read_session' },{ name:'run_scheduling_function' }] :
+        [{ name:'propose_clinical_review', args:{ pathway } }];
+      return { functionCalls:calls, candidates:[{ content:{ role:'model', parts:calls.map(functionCall => ({ functionCall })) } }] };
+    };
+    assert.equal((await assist(lab, 'observer', input, mock)).status, 403);
+    assert.equal(round, 0);
+    const response = await assist(lab, 'scheduler', input, mock);
+    assert.equal(response.status, 200);
+    assert.equal(response.proposal.kind, 'review');
+    assert.equal(lab.state.requests.length, 0);
+    assert.ok(lab.detail('trace', response.trace).events.some(event => event.layer === 'action'));
+    mutate(lab,'scheduler',response.proposal,403);
+    mutate(lab,'clinician',response.proposal);
+    mutate(lab,'scheduler',{ ...response.proposal, kind:'book' });
+    assert.equal(lab.detail('pathway', pathway).status, 'booked');
+  } finally {
+    lab.db.close();
+  }
+});

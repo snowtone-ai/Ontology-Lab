@@ -1,0 +1,25 @@
+{
+  "name": "ontology-lab",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.14.0" },
+  "scripts": {
+    "dev": "node server/main.js --dev",
+    "build": "vite build",
+    "start": "node server/main.js",
+    "test": "node --test test/engine.test.js",
+    "test:e2e": "playwright test",
+    "verify:windows": "node test/windows.js"
+  },
+  "dependencies": {
+    "@blueprintjs/core": "^6.23.3",
+    "@google/genai": "^1.0.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "vite": "^8.4.0"
+  }
+}

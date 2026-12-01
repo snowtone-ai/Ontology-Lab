@@ -1,0 +1,659 @@
+import { randomUUID } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { dateAt, initialDesign, initialState, roleLabels, sources } from './data.js';
+import { bookingIssue, build, compare, constraint, currentRows, metrics, suggest } from './pipeline.js';
+
+export const grants = {
+  run: ['fde'], design: ['fde'], edit: ['fde', 'quality'], scenario: ['fde', 'manager'],
+  advance: ['fde', 'manager'], save: ['fde', 'ds', 'manager'], restore: ['fde', 'manager'], reset: ['fde'],
+  alert: ['clinician', 'quality'], requestChange: ['clinician', 'scheduler'], apply: ['quality'], review: ['clinician'], book: ['scheduler'],
+  declineRequest: ['scheduler'],
+  theatreReview: ['scheduler', 'manager'], cancel: ['scheduler', 'manager'], complete: ['manager'],
+  set: ['fde', 'ds', 'scheduler', 'quality', 'manager', 'clinician'], project: ['fde'],
+  function: ['fde', 'ds', 'scheduler', 'quality', 'manager', 'clinician', 'observer'],
+  decision: ['ds', 'fde'], ai: ['fde', 'ds', 'scheduler', 'clinician', 'quality', 'manager'],
+};
+const designOptions = {
+  identity: ['crosswalk', 'direct'], dedupe: [true, false], ranking: ['priority', 'wait'],
+  allowSchedulerReview: [true, false], automation: [true, false], linkReadiness: [true, false],
+  freshness: [8, 24, 72], lateThreshold: [18, 26, 52],
+};
+function canReview(role, design) {
+  return grants.review.includes(role) || role === 'scheduler' && design.allowSchedulerReview;
+}
+function activeReview(request, path, design) {
+  return request.status === 'reviewed' && path && (!request.sourceRow || request.sourceRow === path.sourceRow) &&
+    canReview(request.reviewedBy, design);
+}
+function queueWriteback(state, path, kind, changes, role, emit) {
+  requireRule(!state.writeback.some(r => r.pathway === path.sourceId && ['requested', 'applied'].includes(r.status)),
+    '同一の経路に処理中の申請があります');
+  state.writeback.push({ id: randomUUID(), pathway: path.sourceId, sourceRow: path.sourceRow,
+    status:'requested', kind, changes, requester:role });
+  emit('writeback', 'Change Logへ変更を申請', { pathway: path.sourceId, kind, changes });
+}
+function requestedFields(entry) {
+  return entry.changes ?? (entry.kind === 'remove' ? { status:'removed' } : { priority:entry.priority });
+}
+export const layers = {
+  world: '現場', legacy: 'EPR / Roster', connection: 'Data Connection', pipeline: 'Pipeline', dataset: 'Datasets',
+  ontology: 'Ontology', function: 'Functions', permission: 'Permissions', action: 'Actions',
+  operations: 'Workshop / CCS', ai: 'AIP', writeback: 'Writeback', governance: 'Audit', outcomes: 'KPI',
+};
+
+class LabError extends Error {
+  constructor(message, status = 409) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function requireRule(condition, message, status) {
+  if (!condition) throw new LabError(message, status);
+}
+
+function seededState(seed, size) {
+  const state = initialState(seed, size);
+  const base = build(state);
+  const used = new Set();
+  for (const session of base.sessions.slice(1, 232)) {
+    const count = (session.day + Number(session.id.slice(2))) % 5;
+    const offered = suggest(base.pathways.filter(path => !used.has(path.sourceId)), session, state).slice(0, count);
+    for (const [i, path] of offered.entries()) {
+      used.add(path.sourceId);
+      state.bookings.push({ id: 'BASE-' + session.id + '-' + (i + 1), pathway: path.sourceId, patient: path.patient,
+        session: session.id, minutes: path.minutes, overnight: path.overnight, status: 'booked', actor: 'synthetic' });
+    }
+  }
+  return state;
+}
+
+function rowPatch(state, command) {
+  const table = command.table;
+  requireRule(['epr', 'preop', 'staff', 'theatres', 'beds'].includes(table), '更新可能なソースを指定してください', 400);
+  const row = state.raw[table].find(r => (r.row ?? r.id) === command.id);
+  requireRule(row, 'ソース行が見つかりません', 404);
+  const before = { ...row };
+  switch (table) {
+    case 'epr':
+      requireRule(['P2', 'P3', 'P4'].includes(command.value), '優先度は P2 / P3 / P4 です', 400);
+      row.priority = command.value;
+      row.updated = state.clock * 1440;
+      break;
+    case 'preop':
+      requireRule(typeof command.value === 'boolean', 'Pre-opの完了状態を指定してください', 400);
+      row.ready = command.value;
+      row.updated = state.clock * 1440;
+      break;
+    case 'staff':
+    case 'theatres':
+      requireRule(typeof command.value === 'boolean', '利用可否を指定してください', 400);
+      row[table === 'staff' ? 'available' : 'working'] = command.value;
+      break;
+    case 'beds':
+      requireRule(Number.isInteger(command.value) && command.value >= 0 && command.value <= 12, '病床数は0〜12です', 400);
+      row.capacity = command.value;
+      break;
+  }
+  return { before, after: { ...row } };
+}
+
+function sync(state, emit) {
+  const prior = state.feed?.clock;
+  state.feed = { clock: state.clock, raw: structuredClone(state.raw) };
+  emit('connection', 'ソーススナップショット取込', { before: prior ?? null, after: state.feed.clock });
+  for (const pending of state.pending) emit('connection', '前の更新をこの取込へ反映', { sourceTrace: pending });
+  state.pending = [];
+  const current = currentRows(state.feed.raw.epr);
+  for (const entry of state.writeback.filter(item => item.status === 'applied')) {
+    const row = current.get(entry.pathway);
+    const matched = row && (!entry.sourceRow || row.row === entry.sourceRow) &&
+      Object.entries(requestedFields(entry)).every(([field, value]) => row[field] === value);
+    if (matched) {
+      entry.status = 'confirmed';
+      emit('writeback', 'EPRの再取込で変更を照合', { id: entry.id, before: 'applied', after: 'confirmed' });
+    }
+  }
+  const view = build(state);
+  emit('pipeline', '行の選択・ID照合・Pre-op 期限評価', { input: state.feed.raw.epr.length, design: state.design });
+  emit('dataset', '正規化済みデータセット更新', view.counts);
+  emit('ontology', 'Object と Link の再構築', { pathways: view.pathways.length, sessions: view.sessions.length, alerts: view.alerts.length });
+  return view;
+}
+
+function scenario(state, command, emit) {
+  const { scenario: type, id } = command;
+  const value = command.enabled !== false;
+  state.scenarios ??= {};
+  const key = type + '/' + (id ?? '');
+  const active = Object.hasOwn(state.scenarios, key);
+  if (type === 'delay') {
+    const before = state.design.automation;
+    if (value && !active) state.scenarios[key] = before;
+    if (!value && !active) return;
+    state.design.automation = value ? false : state.scenarios[key];
+    if (!value) delete state.scenarios[key];
+    emit('connection', '定期取込切替', { before, after: state.design.automation });
+    return;
+  }
+  if (type === 'surge') {
+    const before = state.raw.epr.length;
+    if (value) {
+      requireRule(!state.raw.epr.some(r => r.id.startsWith('SURGE-')), '需要波をすでに追加しました');
+      const rows = state.raw.epr.filter(r => r.status === 'waiting' && !r.row.endsWith('-OLD')).slice(0, 180);
+      for (const [i, row] of rows.entries()) {
+        const id = 'SURGE-' + i;
+        const mrn = 'MRN-' + id;
+        const preopId = 'POA-' + id;
+        state.raw.patients.push({ id: 'P-' + id, mrn, preopId });
+        state.raw.epr.push({ ...row, id, row: id, patient: mrn, referred: dateAt(state.clock), updated: state.clock * 1440,
+          possibleCompleted: false, choiceAfter: state.clock });
+        state.raw.preop.push({ row: 'CHECK-' + id, pathway: id, patient: preopId, ready: false,
+          readyOn: state.clock + 3 + i % 14, updated: state.clock * 1440 });
+      }
+    } else {
+      requireRule(!state.bookings.some(b => b.pathway.startsWith('SURGE-')) && !state.writeback.some(w => w.pathway.startsWith('SURGE-')),
+        '処理履歴がある需要波は実験スナップショットから復元してください');
+      state.raw.epr = state.raw.epr.filter(r => !r.id.startsWith('SURGE-'));
+      state.raw.preop = state.raw.preop.filter(r => !r.pathway.startsWith('SURGE-'));
+      state.raw.patients = state.raw.patients.filter(r => !r.id.startsWith('P-SURGE-'));
+    }
+    emit('legacy', '需要波 · EPR入力行数', { before, after: state.raw.epr.length });
+    return;
+  }
+  if (type === 'mismatch') {
+    const row = state.raw.preop.find(r => r.row === id);
+    const epr = row && state.raw.epr.find(r => r.id === row.pathway);
+    const patient = epr && state.raw.patients.find(p => p.mrn === epr.patient);
+    requireRule(patient, '照合元があるPre-op行を指定してください', 404);
+    if (!value && !active) return;
+    const before = { ...row };
+    if (value && !active) state.scenarios[key] = row.patient;
+    row.patient = value ? 'MISMATCH-' + row.row : state.scenarios[key];
+    if (!value) delete state.scenarios[key];
+    row.updated = state.clock * 1440;
+    emit('legacy', 'Pre-opの患者キー', { id, before, after: { ...row } });
+    return;
+  }
+  requireRule(['absence', 'failure', 'beds'].includes(type), 'シナリオを指定してください', 400);
+  if (!value && !active) return;
+  const table = { absence: 'staff', failure: 'theatres', beds: 'beds' }[type];
+  const field = { absence: 'available', failure: 'working', beds: 'capacity' }[type];
+  const change = rowPatch(state, { table, id, value: value ? (type === 'beds' ? 0 : false) : state.scenarios[key] });
+  if (value && !active) state.scenarios[key] = change.before[field];
+  if (!value) delete state.scenarios[key];
+  emit('legacy', '現場条件をソースに記録', change);
+}
+
+function applyCommand(state, view, command, role, emit, repository, traceId, output) {
+  const { kind, id } = command;
+  const path = view.pathways.find(p => p.id === id);
+  const session = view.sessions.find(s => s.id === command.session || s.id === id);
+  switch (kind) {
+    case 'run':
+      return sync(state, emit);
+    case 'design': {
+      const { key, value } = command;
+      const label = ['patientLabel', 'pathwayLabel'].includes(key);
+      requireRule(label ? typeof value === 'string' && value.trim().length > 0 && value.length <= 40 : designOptions[key]?.includes(value),
+        '設計値が無効です', 400);
+      emit('ontology', '設計変更', { key, before: state.design[key], after: value });
+      state.design[key] = label ? value.trim() : value;
+      if (key === 'allowSchedulerReview' && !value) {
+        const invalidated = state.requests.filter(r => r.status === 'reviewed' && r.reviewedBy === 'scheduler');
+        for (const request of invalidated) request.status = 'superseded';
+        if (invalidated.length) emit('permission', '旧ロールの未処理レビューを無効化', { requests: invalidated.map(r => r.id) });
+      }
+      break;
+    }
+    case 'edit':
+      emit('legacy', 'ソース行更新 · 次の取込待ち', rowPatch(state, command));
+      state.pending.push(traceId);
+      break;
+    case 'scenario':
+      emit('world', '実験シナリオ', { scenario: command.scenario, enabled: command.enabled !== false, id });
+      scenario(state, command, emit);
+      state.pending.push(traceId);
+      break;
+    case 'advance': {
+      requireRule([1, 7, 14].includes(command.days), '進める日数が無効です', 400);
+      const before = state.clock;
+      state.clock += command.days;
+      emit('world', 'シミュレーション時刻を進行', { before: dateAt(before), after: dateAt(state.clock) });
+      for (const check of state.raw.preop) {
+        if (check.readyOn <= state.clock && !check.ready) {
+          check.ready = true;
+          check.updated = state.clock * 1440;
+        } else if (check.ready && !check.patient.startsWith('MISMATCH-') &&
+           (check.readyOn !== undefined || (state.clock + Number(check.row.slice(6))) % 13 !== 0)) {
+          check.updated = state.clock * 1440 - 30;
+        }
+      }
+      if (state.design.automation) {
+        for (const session of state.raw.sessions) {
+          for (const week of [6, 4, 2]) {
+            const due = session.day - week * 7;
+            if (due < before || due >= state.clock || state.review[session.id]?.[week] ||
+              state.reminders.some(r => r.session === session.id && r.week === week)) continue;
+            state.reminders.push({ id: session.id + '-' + week, session: session.id, week, clock: state.clock, reason: week + '週レビューを未記録のまま期限通過' });
+            emit('function', 'Automate · 未レビューの通知', { session: session.id, week, scheduled: dateAt(due) });
+          }
+        }
+        return sync(state, emit);
+      }
+      emit('connection', '定期取込が停止中', { status: 'delayed', lastFeed: state.feed?.clock });
+      break;
+    }
+    case 'alert': {
+      requireRule(path && view.alerts.some(a => a.pathway === id), '有効なアラートを指定してください', 404);
+      requireRule(['note', 'remove', 'priority'].includes(command.outcome), '検証結果を指定してください', 400);
+      requireRule(command.outcome !== 'priority' || ['P2', 'P3', 'P4'].includes(command.priority), '申請する優先度が必要です', 400);
+      if (command.outcome === 'remove') {
+        requireRule(!state.bookings.some(b => b.pathway === path.sourceId && ['booked', 'completed'].includes(b.status)), '有効な予約がある経路は削除申請できません');
+      }
+      state.notes[path.sourceId] = { outcome: command.outcome, sourceRow: path.sourceRow, reasons: path.reasons };
+      if (command.outcome !== 'note') {
+        queueWriteback(state, path, command.outcome, command.outcome === 'remove' ? { status:'removed' } : { priority:command.priority }, role, emit);
+      } else {
+        emit('operations', 'Elective Alerts · 検証を記録', { pathway:path.sourceId, outcome:command.outcome });
+      }
+      break;
+    }
+    case 'requestChange': {
+      requireRule(path?.canonical && ['waiting','deferred'].includes(path.status), '現行の待機経路を選んでください');
+      if (command.change === 'availability') {
+        requireRule([0, 7, 14, 28].includes(command.days), '患者が予約可能になる日を指定してください', 400);
+        queueWriteback(state, path, 'availability', { choiceAfter:state.clock + command.days, status:command.days ? 'deferred' : 'waiting' }, role, emit);
+      } else {
+        const member = state.raw.staff.find(person => person.id === command.consultant && person.specialty.toLowerCase() === path.specialty);
+        requireRule(command.change === 'consultant' && member && member.id !== path.consultant, '同じ診療科の別の担当医を指定してください', 400);
+        queueWriteback(state, path, 'consultant', { consultant:member.id }, role, emit);
+      }
+      break;
+    }
+    case 'apply': {
+      const entry = state.writeback.find(r => r.id === id);
+      requireRule(entry?.status === 'requested', '未適用の申請を指定してください');
+      if (entry.kind === 'remove') {
+        requireRule(!state.bookings.some(b => b.pathway === entry.pathway && ['booked', 'completed'].includes(b.status)), '予約済みの経路は削除できません');
+      }
+      const row = currentRows(state.raw.epr).get(entry.pathway);
+      requireRule(row && (!entry.sourceRow || row.row === entry.sourceRow), 'EPRの現行行が変わりました。元行を確認してください');
+      entry.sourceRow = row.row;
+      Object.assign(row, requestedFields(entry), { updated:state.clock * 1440 });
+      entry.status = 'applied';
+      emit('writeback', 'データ品質担当が模擬EPRに適用', { id, pathway: entry.pathway, before: 'requested', after: 'applied', row: row.row });
+      emit('legacy', 'EPR更新済み · 再取込待ち', { row: row.row });
+      state.pending.push(traceId);
+      break;
+    }
+    case 'review': {
+      const issue = constraint(path, session, [], state);
+      emit('function', 'CheckBookingEligibility', { pathway: id, session: session?.id, eligible: !issue, issue });
+      requireRule(!issue, issue);
+      const pending = state.requests.filter(r => r.pathway === path.sourceId && r.session === session.id && r.status === 'reviewed');
+      requireRule(!pending.some(r => activeReview(r, path, state.design)),
+        'この日時は承認済みです');
+      for (const request of pending) request.status = 'superseded';
+      state.requests.push({ id: randomUUID(), pathway: path.sourceId, sourceRow: path.sourceRow, session: session.id, reviewedBy: role, status: 'reviewed' });
+      emit('operations', '候補を臨床レビュー', { pathway: path.sourceId, session: session.id });
+      break;
+    }
+    case 'book': {
+      const issue = constraint(path, session, [], state);
+      emit('function', 'CheckBookingEligibility', { pathway: id, session: session?.id, eligible: !issue, issue });
+      requireRule(!issue, issue);
+      const request = state.requests.find(r => r.pathway === path.sourceId && r.session === session.id && activeReview(r, path, state.design));
+      requireRule(request, '臨床レビューが必要です');
+      requireRule(!state.bookings.some(b => b.pathway === path.sourceId && ['booked', 'completed'].includes(b.status)), '同一経路は予約済みです');
+      const booking = { id: randomUUID(), pathway: path.sourceId, patient: path.patient, session: session.id, minutes: path.minutes,
+        overnight: path.overnight, status: 'booked', actor: role };
+      request.status = 'booked';
+      state.bookings.push(booking);
+      emit('writeback', '予約を模擬予約台帳に記録', booking);
+      emit('operations', 'Inpatients の予約とセッション利用を更新', { before: path.status, after: 'booked', pathway: path.id });
+      break;
+    }
+    case 'declineRequest': {
+      const request = state.requests.find(r => r.id === id && r.status === 'reviewed');
+      requireRule(request, '処理待ちの予約依頼を指定してください');
+      const reason = command.reason;
+      requireRule(['利用不可になった', '条件の確認が必要', '患者の希望時期が変わった'].includes(reason), '理由を選択してください', 400);
+      request.status = 'declined';
+      request.reason = reason;
+      request.resolvedBy = role;
+      emit('operations', 'Scheduling Requests · 予約依頼を差し戻し', { id, reason, before: 'reviewed', after: 'declined' });
+      break;
+    }
+    case 'theatreReview':
+      requireRule(session?.review, '6-4-2の対象セッションを選択してください');
+      state.review[id] ??= {};
+      state.review[id][session.review] = { role, clock: state.clock, issues: session.issues };
+      emit('operations', 'Theatre Actions · レビューを記録', state.review[id][session.review]);
+      break;
+    case 'cancel':
+    case 'complete': {
+      const booking = state.bookings.find(b => b.id === id && b.status === 'booked');
+      requireRule(booking, '有効な予約を指定してください');
+      const matched = view.sessions.find(s => s.id === booking.session);
+      if (kind === 'complete') {
+        requireRule(matched?.leadDays <= 0, '実施日を迎えたセッションが必要です');
+        const issue = bookingIssue(booking, matched);
+        requireRule(!issue, issue);
+      }
+      booking.status = kind === 'cancel' ? 'cancelled' : 'completed';
+      booking.updatedBy = role;
+      emit('writeback', '予約台帳を更新', { id, before: 'booked', after: booking.status });
+      break;
+    }
+    case 'set': {
+      const name = String(command.name ?? '').trim();
+      requireRule(name.length > 0 && name.length <= 40 && ['all', 'waiting', 'booked', 'deferred', 'removed', 'completed'].includes(command.filter), 'Object Setの名前または条件が無効です', 400);
+      state.sets = { ...state.sets, [name]: command.filter };
+      emit('ontology', 'Object Setの条件を保存', { name, filter: command.filter });
+      break;
+    }
+    case 'function': {
+      requireRule(session && id, 'セッションと経路を指定してください', 400);
+      const problem = constraint(path, session, [], state);
+      output.result = { pathway: id, session: session.id, eligible: !problem, problem };
+      emit('ontology', 'Pathway と TheatreSession を照会', { pathway: id, session: session.id });
+      emit('function', 'CheckBookingEligibility', output.result);
+      break;
+    }
+    case 'decision':
+      requireRule(['Shared queue', 'Service worklists'].includes(command.value), '検証する業務を選択してください', 400);
+      emit('operations', '導入時のインターフェース判断', { before: state.preferences.workflow, after: command.value });
+      state.preferences.workflow = command.value;
+      break;
+    case 'project':
+      if (command.resource) {
+        requireRule(['connection','datasets','lineage','pipeline','ontology','objects','functions','workshop','developer','security','ai','analytics'].includes(command.resource) &&
+          ['sources', 'products', 'operations', ''].includes(command.folder), 'リソースまたはフォルダーが無効です', 400);
+        state.folders ??= {};
+        emit('governance', 'プロジェクト内でリソースを整理',
+          { resource: command.resource, before: state.folders[command.resource] ?? null, after: command.folder });
+        state.folders[command.resource] = command.folder;
+        break;
+      }
+      requireRule(typeof command.name === 'string' && command.name.trim().length <= 60 && command.name.trim().length > 0, 'プロジェクト名が無効です', 400);
+      emit('governance', 'プロジェクト名更新', { before: state.project, after: command.name.trim() });
+      state.project = command.name.trim();
+      break;
+    case 'save': {
+      const name = String(command.name ?? '').trim();
+      requireRule(name.length > 0 && name.length <= 50, 'スナップショットの名前は1〜50文字です', 400);
+      repository.save(name, state);
+      emit('governance', '実験スナップショットを保存', { name });
+      break;
+    }
+    case 'restore': {
+      const snapshot = repository.snapshot(id);
+      requireRule(snapshot, '保存済み実験が見つかりません', 404);
+      Object.assign(state, snapshot);
+      emit('governance', '実験スナップショットを復元', { name: id });
+      break;
+    }
+    case 'reset':
+      Object.assign(state, seededState(state.seed, state.size));
+      emit('world', '同じシードと規模で実験を初期化', { seed: state.seed, size: state.size });
+      return sync(state, emit);
+  }
+  const updated = build(state);
+  if (kind === 'design') emit('dataset', '現在の取込データで設計を再評価', updated.counts);
+  return updated;
+}
+
+export class Lab {
+  constructor(path, seed = 642, size = 4200) {
+    if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
+    this.db = new DatabaseSync(path);
+    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=3000;
+      CREATE TABLE IF NOT EXISTS world (id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS trace (seq INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, kind TEXT NOT NULL, role TEXT NOT NULL, at TEXT NOT NULL, ok INTEGER NOT NULL, events TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS snapshot (name TEXT PRIMARY KEY, value TEXT NOT NULL);`);
+    const row = this.db.prepare('SELECT revision, value FROM world WHERE id = 1').get();
+    this.state = row ? JSON.parse(row.value) : seededState(seed, size);
+    this.revision = row?.revision ?? 0;
+    this.view = build(this.state);
+    if (!row) this.commit({ kind: 'run', revision: 0 }, 'fde');
+  }
+
+  refresh() {
+    const row = this.db.prepare('SELECT revision, CASE WHEN revision <> ? THEN value END AS value FROM world WHERE id = 1').get(this.revision);
+    if (!row?.value) return;
+    this.state = JSON.parse(row.value);
+    this.revision = row.revision;
+    this.view = build(this.state);
+  }
+
+  save(name, state) {
+    this.db.prepare('INSERT INTO snapshot(name, value) VALUES(?, ?) ON CONFLICT(name) DO UPDATE SET value=excluded.value').run(name, JSON.stringify(state));
+  }
+
+  snapshot(name) {
+    const row = this.db.prepare('SELECT value FROM snapshot WHERE name = ?').get(name);
+    return row && JSON.parse(row.value);
+  }
+
+  commit(command, role) {
+    const output = {};
+    const result = this.transact(command.kind, role, (state, emit, traceId) => {
+      requireRule(command.revision === this.revision, '他の操作が反映されました。最新状態からやり直してください');
+      if (['alert','requestChange','apply','review','book','declineRequest','theatreReview','cancel','complete'].includes(command.kind)) {
+        emit('action', 'Actionの適用条件を評価', { kind: command.kind, id: command.id, session: command.session });
+      }
+      const view = applyCommand(state, this.view, command, role, emit, this, traceId, output);
+      if (['run', 'advance'].includes(command.kind)) {
+        const before = new Map(this.view.sessions.map(session => [session.id, session]));
+        const changes = view.sessions.flatMap(session => {
+          const prior = before.get(session.id);
+          return prior && (prior.availability !== session.availability || prior.beds !== session.beds) ?
+            [{ id: session.id, before: { availability: prior.availability, beds: prior.beds },
+              after: { availability: session.availability, beds: session.beds } }] : [];
+        });
+        if (changes.length) emit('operations', '影響を受けた手術セッション', changes);
+      }
+      return view;
+    });
+    return { ...result, ...(result.status === 200 ? output : {}) };
+  }
+
+  transact(kind, role, operation) {
+    role = Object.hasOwn(roleLabels, role) ? role : 'unknown';
+    const trace = { id: randomUUID(), kind, role, at: new Date().toISOString(), ok: true, events: [] };
+    const emit = (layer, title, detail = {}) => trace.events.push({ layer, title, detail, at: new Date().toISOString() });
+    let error;
+    let next;
+    let nextView;
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.refresh();
+      const prior = metrics(this.view, this.state);
+      const allowed = kind === 'review' ? canReview(role, this.state.design) : Boolean(grants[kind]?.includes(role));
+      emit('permission', allowed ? '許可' : '権限拒否', { kind, role, allowed });
+      requireRule(allowed, 'この視点には操作権限がありません', 403);
+      next = structuredClone(this.state);
+      nextView = operation(next, emit, trace.id) ?? this.view;
+      emit('outcomes', 'KPIの変化', { date: dateAt(next.clock), before: prior, after: metrics(nextView, next) });
+      emit('governance', '操作完了', { revision: this.revision + 1 });
+    } catch (caught) {
+      this.db.exec('ROLLBACK');
+      if (!(caught instanceof LabError)) throw caught;
+      error = caught;
+      trace.ok = false;
+      for (const event of trace.events) event.rolledBack = true;
+      emit('governance', '操作失敗 · 状態を保持', { message: caught.message });
+    }
+    try {
+      if (!error) {
+        this.db.prepare('INSERT INTO world VALUES(1, ?, ?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision, value=excluded.value')
+          .run(this.revision + 1, JSON.stringify(next));
+      }
+      this.db.prepare('INSERT INTO trace(id, kind, role, at, ok, events) VALUES(?, ?, ?, ?, ?, ?)')
+        .run(trace.id, kind, role, trace.at, Number(trace.ok), JSON.stringify(trace.events));
+      if (!error) this.db.exec('COMMIT');
+    } catch (caught) {
+      if (!error) this.db.exec('ROLLBACK');
+      throw caught;
+    }
+    if (!error) {
+      this.state = next;
+      this.view = nextView;
+      this.revision++;
+    }
+    return { trace: trace.id, revision: this.revision, error: error?.message, status: error?.status ?? 200 };
+  }
+
+  summary() {
+    const { state, view } = this;
+    return { revision: this.revision, date: dateAt(state.clock), feedDate: state.feed ? dateAt(state.feed.clock) : null,
+      seed: state.seed, size: state.size, design: state.design, defaults: initialDesign, preferences: state.preferences, roles: roleLabels,
+      counts: view.counts, kpis: metrics(view, state), project: state.project, folders: state.folders ?? {},
+      snapshots: this.db.prepare('SELECT name FROM snapshot ORDER BY name').all().map(s => s.name),
+      stages: Object.fromEntries(Object.keys(sources).map(table => [table, { ...sources[table], rows: state.raw[table].length }])),
+      availableRoles: { ...grants, review: Object.keys(roleLabels).filter(role => canReview(role, state.design)) },
+      sets: state.sets, reminders: state.reminders, layers };
+  }
+
+  page(kind, query) {
+    const { state, view } = this;
+    const limit = Math.min(100, Math.max(1, Math.floor(Number(query.get('limit')) || 25)));
+    const offset = Math.min(1_000_000, Math.max(0, Math.floor(Number(query.get('offset')) || 0)));
+    const filter = query.get('filter');
+    const term = (query.get('q') ?? '').toLowerCase().slice(0, 70);
+    let rows;
+    switch (kind) {
+      case 'raw':
+        rows = state.raw[query.get('table')] ?? [];
+        if (!Array.isArray(rows)) rows = [];
+        break;
+      case 'pathways':
+        rows = view.pathways.filter(p => (!filter || filter === 'all' || p.status === filter) &&
+          (!query.get('poa') || !p.ready && ['waiting', 'deferred'].includes(p.status)) &&
+          (!query.get('staff') || p.consultant === query.get('staff')) &&
+          (query.get('specialty') ? p.specialty === query.get('specialty') : true));
+        break;
+      case 'alerts':
+        rows = view.alerts.filter(a => filter === 'all' || !a.acknowledged);
+        break;
+      case 'sessions':
+        rows = view.sessions.filter(s => (filter === 'all' || (s.leadDays >= 0 && s.leadDays <= 84)) &&
+          (!query.get('site') || s.site === query.get('site')) && (!query.get('specialty') || s.specialty.toLowerCase() === query.get('specialty')) &&
+          (!query.get('staff') || s.staff === query.get('staff')));
+        break;
+      case 'staff':
+      case 'beds':
+      case 'theatres':
+      case 'patients':
+        rows = state.raw[kind];
+        break;
+      case 'writeback':
+      case 'bookings':
+        rows = state[kind].slice().reverse();
+        break;
+      case 'requests':
+        rows = state.requests.slice().reverse().map(request => this.requestView(request));
+        break;
+      case 'theatreActions':
+        rows = Object.entries(state.review).flatMap(([session, reviews]) => Object.entries(reviews)
+          .map(([week, entry]) => ({ id: session + '-' + week, session, week, ...entry })));
+        break;
+      case 'traces': {
+        const onlyFailed = filter === 'failure';
+        const params = onlyFailed ? [0] : [];
+        const where = onlyFailed ? 'WHERE ok = ?' : '';
+        const total = this.db.prepare('SELECT COUNT(*) AS n FROM trace ' + where).get(...params).n;
+        return { total, rows: this.db.prepare('SELECT id, kind, role, at, ok FROM trace ' + where + ' ORDER BY seq DESC LIMIT ? OFFSET ?')
+          .all(...params, limit, offset) };
+      }
+      default:
+        return { total: 0, rows: [] };
+    }
+    if (term) rows = rows.filter(row => Object.values(row).some(value => String(value ?? '').toLowerCase().includes(term)));
+    return { total: rows.length, rows: rows.slice(offset, offset + limit) };
+  }
+
+  detail(kind, id) {
+    if (kind === 'trace') {
+      const row = this.db.prepare('SELECT * FROM trace WHERE id = ?').get(id);
+      if (!row) return null;
+      const events = JSON.parse(row.events);
+      const downstream = this.db.prepare(`SELECT trace.id FROM trace, json_each(trace.events) AS event
+        WHERE json_extract(event.value, '$.detail.sourceTrace') = ? ORDER BY seq DESC`).all(id).map(t => t.id);
+      return { ...row, events, related: [...new Set([...events.map(e => e.detail?.sourceTrace).filter(Boolean), ...downstream])] };
+    }
+    if (kind === 'session') {
+      const s = this.view.sessions.find(row => row.id === id);
+      return s && { ...s, suggested: suggest(this.view.pathways, s, this.state),
+        reviews: this.state.review[id] ?? {}, bookings: this.state.bookings.filter(b => b.session === id),
+        requests: this.state.requests.filter(r => r.session === id).map(r => this.requestView(r)) };
+    }
+    const row = this.view.pathways.find(p => p.id === id);
+    if (!row) return null;
+    const patient = this.state.raw.patients.find(p => p.id === row.patient);
+    const preop = this.state.raw.preop.find(p => p.row === row.preopRow);
+    return { ...row, links: { patient, preop, session: row.session }, source: this.state.raw.epr.filter(r => r.id === row.sourceId) };
+  }
+
+  compare(days) {
+    return compare(this.state, this.view, [14, 28, 42, 84].includes(days) ? days : 14);
+  }
+
+  capacity({ days, site, staff }) {
+    const horizon = [14,28,42,84].includes(days) ? days : 42;
+    const sessions = this.view.sessions.filter(row => row.leadDays >= 0 && row.leadDays < horizon &&
+      (!site || site === row.site) && (!staff || staff === row.staff));
+    const groups = Map.groupBy(sessions, row => row.specialty + '/' + Math.floor(row.leadDays / 7));
+    return [...groups].map(([key, rows]) => {
+      const available = rows.filter(row => row.availability);
+      const capacity = available.reduce((sum, row) => sum + row.minutes, 0);
+      const planned = available.reduce((sum, row) => sum + row.planned, 0);
+      return { key, capacity, planned, percent:capacity ? Math.round(100 * planned / capacity) : null,
+        sessions:rows.map(({ id, date, site, theatre, staff, planned, minutes, availability }) =>
+          ({ id, date, site, theatre, staff, planned, minutes, availability })) };
+    });
+  }
+
+  requestView(request) {
+    const path = this.view.pathways.find(row => row.sourceId === request.pathway && row.canonical);
+    return { ...request, objectId: path?.id, authorized: Boolean(activeReview(request, path, this.state.design)) };
+  }
+
+  history() {
+    const recent = this.db.prepare('SELECT id, kind, events FROM trace WHERE ok = 1 ORDER BY seq DESC LIMIT 40').all();
+    return recent.reverse().flatMap(({ id, kind, events }) => {
+      const outcome = JSON.parse(events).find(event => event.layer === 'outcomes');
+      return outcome ? [{ id, kind, date: outcome.detail.date, ...outcome.detail.after }] : [];
+    });
+  }
+
+  exportSource(table) {
+    if (!Object.hasOwn(sources, table)) return null;
+    const rows = this.state.raw[table];
+    const columns = [...new Set(rows.flatMap(Object.keys))];
+    const cell = value => '"' + String(value ?? '').replaceAll('"', '""') + '"';
+    return '\uFEFF' + [columns.map(cell).join(','), ...rows.map(row => columns.map(key => cell(row[key])).join(','))].join('\r\n');
+  }
+
+  preview(stage) {
+    const raw = this.state.feed.raw;
+    const paths = this.view.pathways;
+    const stages = {
+      input: () => raw.epr,
+      preop: () => raw.preop,
+      roster: () => raw.staff,
+      canonical: () => {
+        const source = new Map(raw.epr.map(row => [row.row, row]));
+        return paths.map(path => source.get(path.sourceRow));
+      },
+      identity: () => paths.map(({ id, sourceRow, patient, preopRow, ready, readiness }) => ({ id, sourceRow, patient, preopRow, ready, readiness })),
+      output: () => paths,
+      theatre: () => this.view.sessions.map(({ id, date, staff, theatre, beds, availability, issues }) => ({ id, date, staff, theatre, beds, availability, issues })),
+    };
+    const rows = Object.hasOwn(stages, stage) ? stages[stage]() : [];
+    return { count: rows.length, rows: rows.slice(0, 7), feed: dateAt(this.state.feed.clock) };
+  }
+}

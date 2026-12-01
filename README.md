@@ -1,0 +1,52 @@
+# Ontology Lab
+
+NHS England の Inpatients CCS を題材に、入院待機リストと選択的手術の業務を操作する Windows ローカル環境です。Foundry Reference Project Aviation のデータ統合、Ontology、Action、業務アプリの構成を技術参照にしています。
+
+## 起動
+
+Windows PowerShell でリポジトリのルートを開き、Node.js v24.14.0 以上で実行します。
+
+```powershell
+npm.cmd ci
+npm.cmd run build
+npm.cmd start
+```
+
+[http://127.0.0.1:4173](http://127.0.0.1:4173) を開きます。通常の操作状態、Trace、実験スナップショットを `var/lab.sqlite` に保存します。起動時に `LAB_DB` または `LAB_PORT` を指定すると、別の実験ファイルとポートを使えます。開発時は `npm.cmd run dev` を使います。
+
+## 最初の実験
+
+1. **WORLD / DATA** で手術予約に使う EPR、患者キー、術前評価、勤務、設備・病床を調べます。根拠と出典には公開資料の対象範囲とデータの区分があります。
+2. **OPERATIONS** で Theatre Sessions の候補を選びます。臨床担当に切り替えてレビューし、予約担当で Scheduling Requests の依頼を確定します。待機リストと予約台帳も更新されます。
+3. **WORLD** で同じ担当医の欠勤を適用します。**PLATFORM** の Data Connection で取込を行い、候補、予約の保留、KPI を確認します。
+4. **SYSTEM EXPLORER** で欠勤と取込の Trace を相互にたどります。イベントの選択、ステップ送り、再生で入出力とKPIを比較できます。
+5. **DEPLOYMENT** の Object Model と Enrichments から、患者キーの照合を変更します。実験を保存してから Link を切り、候補が消えることを確認して復元します。比較画面では同じ元データから三つの予約判断を計算します。
+
+同じ手順で Elective Alerts の待機リスト修正を申請し、品質担当で EPR に適用、FDE で再取込します。元ソースの更新を受信してから Change Log が照合済みになります。ソースの代替データはすべて合成です。ロールは学習用に切り替えられ、操作の許可・業務条件・監査はサーバーで判定します。
+
+## Gemini
+
+対象モデルは `gemini-3.5-flash-lite` です。Google AI Studio でキーの所属プロジェクト、課金未接続、モデルの無料利用枠を確認した場合だけ、同じ PowerShell セッションで明示的に有効化します。SDKはサーバーだけが使用します。
+
+```powershell
+$env:GEMINI_API_KEY = [Environment]::GetEnvironmentVariable('GEMINI_API_KEY', 'User')
+$env:LAB_GEMINI_FREE_VERIFIED = '1'
+npm.cmd start
+```
+
+IT 管理下などでキーがすでにプロセス環境にある場合は、既存値を使います。モデルから送られるレビュー提案も人間のロールと現在の業務条件で判定します。実 API の検証範囲は検証記録を参照してください。
+
+## 検証
+
+```powershell
+npm.cmd test
+npm.cmd run build
+npm.cmd run test:e2e
+$env:LAB_BROWSER = 'msedge'
+npm.cmd run test:e2e
+npm.cmd run verify:windows
+```
+
+性能の合格基準は初期4,200経路で、コールド起動から集計API応答まで3秒以内、Chromeで業務一覧が表示されるまで3秒以内、ウォーム状態の集計APIの p95 が250ms以内、取込の p95 が500ms以内、84日比較が2秒以内です。Windows検証は独立したDBを使用し、ブラウザからの予約とサーバー再起動後の予約復元も確認します。
+
+依頼原文は [GOAL.md](GOAL.md)、一次資料・製品対応・実測・完了条件の照合結果は [VERIFICATION.md](VERIFICATION.md) を参照してください。UI の一次資料リンクは `src/evidence.js` にまとめています。

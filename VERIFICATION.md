@@ -1,0 +1,98 @@
+# 検証記録
+
+2026年12月1日–2日（日本時間）。対象は NHS England FDP の Inpatients CCS。Palantir Foundry Reference Project Aviation は技術参照として扱う。検証は合成環境で実施した。
+
+## 一次資料と設計判断
+
+| 資料 | Lab で確認・検証する内容 |
+|---|---|
+| [NHS Inpatients CCS DPIA](https://www.england.nhs.uk/wp-content/uploads/2025/06/fdp-dpia-inpatient-css.pdf#page=10) | 表紙・改訂表 v2.0、2024年10月。各 Trust 向けのひな型。選択的手術、EPR、ロスター、術前評価を接続する。待機リストの変更は Change Log に残り、品質担当者が元のEPRへ適用し、フィードで照合する。 |
+| [NHS 製品カタログ](https://www.england.nhs.uk/digitaltechnology/nhs-federated-data-platform/solution-exchange-product-catalogue/inpatients/)・[GIRFT 指南 p.13](https://www.rjah.nhs.uk/media/pn4gq4e3/swaoc-hip-and-knee-delivery-guide-march-2023-final-v1-1.pdf#page=13) | 最大12週間の Assisted Theatre Scheduling と6・4・2週時点のレビュー。Labは手術枠、担当医、設備、病床、術前確認、日程、患者の予約可能日を照合する。警告閾値と役割別の許可は実験パラメーター。 |
+| [Kingston Hospital 事例](https://www.england.nhs.uk/long-read/kingston-hospital-improving-use-of-surgical-theatres-with-nhs-fdp/)・[Chesterfield Royal Hospital 43秒](https://www.youtube.com/watch?v=Yj5D6Y8Pf6o&t=43s)・[同71秒](https://www.youtube.com/watch?v=Yj5D6Y8Pf6o&t=71s) | Kingston の旧運用はメールとExcel。Chesterfieldでは紙や壁面、交換するExcelから集約へ移った。公開字幕で旧運用と空き枠の判断を照合。固有システムや実績を別病院へ外挿しない。 |
+| [RTT 2026年3月・全国統計](https://www.england.nhs.uk/statistics/wp-content/uploads/sites/2/2026/05/Mar26-RTT-statistical-press-notice-PDF-545K-Dc1i9U.pdf#page=1)・[WLMDS](https://www.england.nhs.uk/statistics/statistical-work-areas/rtt-waiting-times/wlmds/) | 18週以内65.3%、中央値11.3週などを待機分布の形の参考とした。患者と経路を分ける。生成シード642。EPR 4,239行、4,200経路、照合済み患者3,544件、重複ID39件、未照合の患者ID38件、術前評価で未照合139件。 |
+| [NHS FDP調達・移行](https://www.england.nhs.uk/long-read/federated-data-platform-update/)・[OSRの見解](https://osr.statisticsauthority.gov.uk/news/nhs-england-federated-data-platform-fdp-presentation-and-communication-of-information-and-performance-metrics/)・[Chelsea and Westminsterの分割時系列研究](https://doi.org/10.1136/bmjhci-2025-101949) | 調達・移行と病院別の効果を分ける。施設別研究は予約時間と実際の稼働を別々に測定。Lab は合成入力から計画KPIを算出し、NHSの因果効果は推定しない。 |
+| [Aviation 概要・104秒](https://www.youtube.com/watch?v=fAX5VXctpCA&t=104s)・[Action・148秒](https://www.youtube.com/watch?v=fAX5VXctpCA&t=148s)・[Ontology・129秒](https://www.youtube.com/watch?v=GONnAl2wwvw&t=129s)・[Lifecycle 設計手法](https://www.palantir.com/docs/foundry/use-case-life-cycle/solution-design) | 公開字幕でアラートの優先順、状態を変えるAction、元データとObjectの役割を照合。Object Model、Lifecycle、Enrichments、Interface の判断を DEPLOYMENT の操作課題に接続した。 |
+
+## 公開画面と操作の比較
+
+| 公開画面 | Lab での対応と差分 |
+|---|---|
+| [DPIA p.13](https://www.england.nhs.uk/wp-content/uploads/2025/06/fdp-dpia-inpatient-css.pdf#page=13)・[Sussex 研修資料 p.2](https://imtguides.uhsussex.nhs.uk/FDP/Guides/FDP%20Modules%20Overview.pdf#page=2) | 公開資料の架空データ画面は上部の機能・リストタブ、左の絞り込み、横長の一覧、行から開く詳細を使用。Labは6モードの左ナビ、上の拠点・診療科・担当医フィルター、ページング、右の常設詳細を採用。行の選択、表示列の追加・削除・順序変更、名前付きビューの保存に対応。Labの保存ビューはロール別のブラウザ設定。 |
+| [Sussex 研修資料 p.5](https://imtguides.uhsussex.nhs.uk/FDP/Guides/FDP%20Modules%20Overview.pdf#page=5) | 元画面は選択した行の状態で操作ボタンが変わる。Labでは候補選択、臨床レビュー、予約依頼の確定・差し戻し、患者の予約可能日・担当医・優先度の変更、取消を対象にした。一括選択、Close Encounter、任意の Theatre Session 追加、Trust固有のタスク割当は未実装。 |
+| [NHS 公式製品デモ 0:03](https://www.youtube.com/watch?v=zopIMaO1CMo&t=3s)・[0:20](https://www.youtube.com/watch?v=zopIMaO1CMo&t=20s) | 製品デモでは専用ハブから業務モジュールを選び、期間・診療科・担当医別の稼働状況からセッションへ進む。Labではモジュールタブから、診療科と週のヒートマップを開き、期間・拠点・担当医を絞り込んでセッションへ進む。稼働率の分子は予約分、分母は稼働可能な手術室時間。 |
+| [NHS 公式製品デモ 0:50](https://www.youtube.com/watch?v=zopIMaO1CMo&t=50s)・[1:20](https://www.youtube.com/watch?v=zopIMaO1CMo&t=80s)・[1:50](https://www.youtube.com/watch?v=zopIMaO1CMo&t=110s)・[2:20](https://www.youtube.com/watch?v=zopIMaO1CMo&t=140s) | Labではセッション、6-4-2レビュー、予約依頼、処理履歴を個別に追える。公開デモで確認した振替依頼、個別課題の手動追加・却下、担当割当とコメント、セッション未指定の予約依頼、理由選択、Diary表示は未実装。 |
+| [Foundry Pipeline Builder の画面](https://www.palantir.com/docs/foundry/pipeline-builder/navigation#edit) | 公式画面の入出力・変換ノードと、選択ノードのデータプレビューを比較。Labでは定義済みのノードを選び、実データを表示して照合・履歴・鮮度を変更し、取込を実行する。自由なグラフ編集、複数の実行環境、ブランチ提案の製品操作には未対応。 |
+| [Foundry AIP Logic の画面](https://www.palantir.com/docs/foundry/logic/getting-started#application-interface) | 公式画面は入力・ブロック・出力の編集、Debugger、Runパネル。Labは入力と出力、実行前に選ぶ業務タスク、提案を提示し、ツール実行とActionは Explorer に記録する。汎用ブロック編集、モデル選択、公式AIP実行環境は未対応。 |
+
+公式製品デモの該当場面、研修資料と製品ドキュメントの画面、LabのWindows Chromeスクリーンショットを照合した。`npm.cmd run verify:windows` が `output/playwright/windows-*/` に `operations.png`、`overview.png`、`pipeline.png`、`trace.png`、`aip.png`、`compact.png` を出力する。Chesterfield と Aviation の動画は公開字幕で照合した。非公開テナント操作は **NOT VERIFIED**。
+
+## 製品対応
+
+| 製品 | 動作する範囲 | 公式製品との差 |
+|---|---|---|
+| Home／プロジェクト管理 | プロジェクト名変更、リソースをフォルダーに移動し絞り込み | 任意ファイルのアップロード、組織間共有は対象外 |
+| Data Connection／Datasets／Data Lineage | 取込元とスキーマ、CSV出力、編集、遅延、現行データ、Traceによる依存と反映の確認 | ローカル合成ソース。実 PAS/EPR、Foundryエージェント、分散処理は未接続 |
+| Pipeline Builder | 重複解決、患者キー、術前評価鮮度のルールを変え、取込とデータプレビューを実行 | ケース固有のDAG。汎用変換の作成や製品のコラボレーション機能は未実装 |
+| Ontology Manager | 型名、業務条件、Linkの照合、Interfaceの構成、Actionのロールを変更 | ケースの既存型が対象。任意の型・プロパティ・Actionの新規作成は未実装 |
+| Object Explorer／Views／Sets | Object、関連レコード、ソースと、条件を保存した集合を検査 | Foundryの検索構文や汎用グループアクセスとの互換性は対象外 |
+| Functions／Actions／Action Log | 適合性、申請・レビュー・適用・予約・差し戻し・取消・実施、監査とロールバック | 本番病院の承認細則は非公開。予約台帳はローカル |
+| Workshop | 状態を共有する業務アプリ、共有／診療科別の切り替え | ウィジェット・変数・イベントを新規に組むエディターは未実装 |
+| Developer Console／OSDK | リソースのJSON、Node.jsクライアントでObject取得とAction | PalantirのAPI、認証、コード生成との互換性は対象外 |
+| Security／Permissions／Governance | ロールによるサーバー側のAction可否、拒否ログ、権限を戻した時の旧レビュー無効化 | 学習用ロール。組織SSO、Markings、多ユーザーの本番アクセス制御は対象外 |
+| AIP／AIP Logic | Geminiツール呼出、候補提案、承認、Traceを実装。代替応答で一連の処理をテスト | 実Gemini生成 **BLOCKED**。Labの構成は NHS 本番のLLM構成の証拠にならない |
+| Contour／Quiver／Automate | 同入力の予約比較、Traceから計算したKPI推移、日付が進んだ時の未レビュー通知 | 汎用BI、実時刻スケジューラー、別システムへの通知配信は対象外 |
+
+製品の位置づけは [Foundry application reference](https://www.palantir.com/docs/foundry/getting-started/application-reference)、[Ontology Manager](https://www.palantir.com/docs/foundry/ontology-manager/overview)、[Workshop](https://www.palantir.com/docs/foundry/workshop/overview)、[Object edits](https://www.palantir.com/docs/foundry/object-edits/overview) を参照。UIは Apache-2.0 の [Palantir Blueprint](https://github.com/palantir/blueprint) と独自レイアウトを使用。
+
+## Windows・ブラウザ・実測
+
+Windows ビルド26300、AMD Ryzen 5 7430U、RAM 15.4 GiB、Node 24.14.0。Chrome 158.0.8127.90 と Edge 158.0.4370.45。単一PC、初期4,200経路。外部APIを使わず、ローカルの本番ビルドで検証した。
+
+| 測定項目 | 目標 | 実測 |
+|---|---:|---:|
+| 新規DBで起動し集計API応答 | 3,000ms | 961ms |
+| Chromeで業務一覧と選択行の操作を表示 | 3,000ms | 651ms |
+| 集計API p95（30回） | 250ms | 8ms |
+| 取込Action p95（15回） | 500ms | 316ms |
+| 84日比較 | 2,000ms | 419ms |
+| 既存DBでプロセス再起動し集計API応答 | 参考 | 704ms |
+
+初期画面は待機3,773件、18週以上1,180件、予約427件、84日以内の利用可能時間に対する予約分42.0%。Chromeから `RTT-00661` を予約し、プロセス再起動後に `L-001` の予約として確認。390px幅の Chrome で横全体のオーバーフローがないことを確認した。表とタブは領域内を横スクロールする。
+
+ビルド、サーバーテスト3件、ChromeとEdgeでそれぞれE2E 2件が通過。通常起動の4173番ポートでもHTTP応答、初期4,200経路、患者キー照合のプレビュー、14日間の稼働状況APIを確認した。
+
+同じ予約を確定した後の14日比較。充足率の分母は、既存予約を差し引いた手術室の空き6,135分。
+
+| 運用 | 追加計画 | 空き時間充足率 | P2 | 18週以上 | 平均RTT |
+|---|---:|---:|---:|---:|---:|
+| 台帳ベース・待機日数順 | 99件 | 95.4% | 0件 | 98件 | 49.3週 |
+| 統合・臨床優先 | 85件 | 93.4% | 3件 | 59件 | 23.6週 |
+| 統合・待機日数順 | 99件 | 95.4% | 0件 | 98件 | 49.3週 |
+
+同じ順位規則なら台帳ベースと統合が一致する条件を確認した。人手時間は不明。個別照合回数は計算上の試行数であり、実際の職員の作業を計測した値ではない。
+
+## Definition of Done
+
+| 判定項目 | 状態 | 証拠・境界 |
+|---|---|---|
+| 事例・製品への忠実性 | PASS / NOT VERIFIED | 主要な設計判断・画面・工程を原典に照合。Trust固有のスキーマ、権限、当時の内部判断と本番動作の一致は未検証。 |
+| 導入前の現実世界 | PASS | 病院事例に結び付けた分業と旧台帳、独立の更新時刻、欠損・重複・IDの食い違い、構造の異なる合成ソース。 |
+| Deploymentの学習体験 | PASS | 業務画面の意思決定、Linkの設計変更、候補の喪失、実験復元を操作。 |
+| 製品再現 | PASS / NOT VERIFIED | ケースの取込、Object、Link、Function、Action、ロール、監査、EPRへの反映を実行。公式製品の汎用編集機能や本番接続は上の製品対応表を参照。 |
+| UI/UX | PASS / NOT VERIFIED | NHS製品デモ・研修・DPIA・Palantir公式画像とLabを比較。非公開テナントは未検証。公開デモとLabの操作差は上記参照。 |
+| 全モードの統合 | PASS | Browser E2Eで、現場シナリオと別タブの業務画面、導入時の設定と作業リスト、取込とEPR行・Traceを照合。 |
+| 業務シミュレーション | PASS | 同じ入力・容量で比較。候補、予約時間、臨床優先度、待機週を実処理で算出。 |
+| System Explorer | PASS | 予約成功と拒否、書き込み、ステップ実行、医師欠勤と次の取込で関連Traceを確認。 |
+| Gemini / AIP | BLOCKED | キーと公式 SDK でモデル情報取得は成功。Google AI Studioのプロジェクト課金状態・有効な無料枠はログインが必要。生成は未実行。代替応答でツール呼び出し・提案・権限・承認を検証。 [モデル](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite)・[料金](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite) |
+| 学習実験 | PASS | 合成データ、現場条件、権限、Linkを変更し、保存・復元。初期状態は同じシードで再生成。 |
+| 実行品質 | PASS | production build、Windowsの起動・再起動、Chrome・Edge、性能を検証。 |
+| Evidence integrity | PASS | UIの出典と区分 FACT、REAL DATA、RECONSTRUCTED、SYNTHETIC、UNKNOWN。 |
+| Engineering quality | PASS | Ponytailの導入、原文の保存、最小限の依存、業務経路の自動テスト。独立レビューで指摘を受け修正した。 |
+| Git delivery | PASS | [既存の公開リポジトリの通常ブランチ](https://github.com/snowtone-ai/Ontology-Lab/tree/ontology-lab)。ビルド、DB、画像、認証情報を公開差分から除いた。 |
+
+### 独立レビューと修正
+
+- ソースレビューではNHS公式製品デモ、Sussex研修画面、DPIA掲載画面、6-4-2の工程、AviationとChesterfieldの字幕を確認した。予約依頼、Pre-op、6-4-2、診療科別の稼働状況、拠点・診療科・担当医のフィルター、表示列の保存を追加し、操作の差分を記録した。
+- 業務レビューでは、壊れたLinkが導入前比較まで汚染すること、病床が不足しても予約を実施済みにできること、役割未指定の異常終了、保留の不一致、無効なレビューの再利用、過去EPR行の上書きを検出。独立再テストとサーバーテストで、対象の拒否、隔離、復元、旧行の保持を確認した。
+
+上記の **BLOCKED** と **NOT VERIFIED** が残る。テストで発見された不具合は修正し再実行した。
