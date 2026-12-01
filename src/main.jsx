@@ -56,7 +56,7 @@ function App() {
     return () => stream.close();
   }, []);
   const navigate = (mode, tab, target) => { window.location.hash = [mode, tab ?? (target ? 'sessions' : ''), target ? encodeURIComponent(target) : ''].filter(Boolean).join('/'); };
-  const act = async (command, endpoint = 'command') => {
+  const act = async (command, endpoint = 'command', onError) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
@@ -67,6 +67,7 @@ function App() {
       return result;
     } catch (error) {
       setNotice({ message:error.message, trace:error.trace, error:true });
+      onError?.(error);
     } finally {
       setVersion(current => current + 1);
       setBusy(false);

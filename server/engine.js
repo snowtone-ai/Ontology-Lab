@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { bookingRequestReasons, dateAt, initialDesign, initialState, roleLabels, sources } from './data.js';
+import { builtInTypes, ontologyColumns, ontologyIndex, ontologyObject, ontologyRows, ontologySources } from './ontology.js';
 import { bookingIssue, bookingPathIssue, build, compare, constraint, currentRows, metrics, suggest } from './pipeline.js';
 import { activeOffer, canOffer, offerConsultants, theatreTaskAssignees, theatreTaskTypes, transferredSession } from './theatre.js';
 
@@ -16,7 +17,7 @@ export const grants = {
   applyTheatre: ['scheduler', 'manager'], dismissTheatre: ['scheduler', 'manager'], cancel: ['scheduler', 'manager'], complete: ['manager'],
   set: ['fde', 'ds', 'scheduler', 'quality', 'manager', 'clinician'], project: ['fde'],
   function: ['fde', 'ds', 'scheduler', 'quality', 'manager', 'clinician', 'observer'],
-  decision: ['ds', 'fde'], ai: ['fde', 'ds', 'scheduler', 'clinician', 'quality', 'manager'],
+  decision: ['ds', 'fde'], createObjectType: ['fde'], ai: ['fde', 'ds', 'scheduler', 'clinician', 'quality', 'manager'],
 };
 const designOptions = {
   identity: ['crosswalk', 'direct'], dedupe: [true, false], ranking: ['priority', 'wait'],
@@ -120,6 +121,15 @@ function rowPatch(state, command) {
   return { before, after: { ...row } };
 }
 
+function traceRegisteredTypes(state, view, emit) {
+  const results = (state.objectTypes ?? []).map(({ apiName, source, key }) => {
+    const rows = ontologyRows(state, view, source);
+    const { index, missing, duplicates } = ontologyIndex(rows, key);
+    return { apiName, source, key, count:rows.length, indexed:missing || duplicates ? 0 : index.size, missing, duplicates };
+  });
+  if (results.length) emit('ontology', '登録した型の主キーを再評価', results);
+}
+
 function sync(state, emit) {
   const prior = state.feed?.clock;
   state.feed = { clock: state.clock, raw: structuredClone(state.raw) };
@@ -147,6 +157,7 @@ function sync(state, emit) {
   emit('pipeline', '行の選択・ID照合・Pre-op 期限評価', { input: state.feed.raw.epr.length, design: state.design });
   emit('dataset', '正規化済みデータセット更新', view.counts);
   emit('ontology', 'Object と Link の再構築', { pathways: view.pathways.length, sessions: view.sessions.length, alerts: view.alerts.length });
+  traceRegisteredTypes(state, view, emit);
   return view;
 }
 
@@ -515,6 +526,28 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
       emit('governance', 'プロジェクト名更新', { before: state.project, after: command.name.trim() });
       state.project = command.name.trim();
       break;
+    case 'createObjectType': {
+      const { apiName, label, source, key, title, properties } = command;
+      requireRule(typeof apiName === 'string' && /^[A-Z][A-Za-z0-9]{0,99}$/.test(apiName) &&
+        typeof label === 'string' && label.trim() && label.length <= 100, '表示名と英数字のAPI名を入力してください。API名は大文字で始めます', 400);
+      state.objectTypes ??= [];
+      requireRule(!builtInTypes.includes(apiName) && !state.objectTypes.some(type => type.apiName === apiName), '同じAPI名のObject Typeがあります');
+      requireRule(typeof source === 'string' && Object.hasOwn(ontologySources, source), '取込済みのデータセットを選択してください', 400);
+      const rows = ontologyRows(state, view, source);
+      const columns = ontologyColumns(rows);
+      requireRule(Array.isArray(properties) && properties.length <= columns.length &&
+        properties.every(name => columns.some(column => column.name === name)) && properties.includes(key) && properties.includes(title) &&
+        [key, title].every(name => columns.some(column => column.name === name && column.keyEligible)),
+        '主キーとタイトルを含む有効なプロパティを選択してください', 400);
+      const { index, missing, duplicates } = ontologyIndex(rows, key);
+      emit('dataset', 'Object Typeのデータセットと主キーを検証', { source, key, count:rows.length, missing, duplicates });
+      requireRule(!missing && !duplicates, `主キーを一意にできません（欠損 ${missing}件、重複 ${duplicates}件）`);
+      const definition = { apiName, label:label.trim(), source, key, title, properties:[...new Set(properties)] };
+      state.objectTypes.push(definition);
+      output.result = { apiName, objects:index.size };
+      emit('ontology', 'Object Typeを登録', { ...definition, objects:index.size });
+      return view;
+    }
     case 'save': {
       const name = String(command.name ?? '').trim();
       requireRule(name.length > 0 && name.length <= 50, 'スナップショットの名前は1〜50文字です', 400);
@@ -528,6 +561,7 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
       Object.assign(state, snapshot);
       state.offers = snapshot.offers ?? [];
       state.theatreTasks = snapshot.theatreTasks ?? [];
+      state.objectTypes = snapshot.objectTypes ?? [];
       emit('governance', '実験スナップショットを復元', { name: id });
       break;
     }
@@ -537,7 +571,10 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
       return sync(state, emit);
   }
   const updated = build(state);
-  if (kind === 'design') emit('dataset', '現在の取込データで設計を再評価', updated.counts);
+  if (kind === 'design') {
+    emit('dataset', '現在の取込データで設計を再評価', updated.counts);
+    traceRegisteredTypes(state, updated, emit);
+  }
   return updated;
 }
 
@@ -652,7 +689,28 @@ export class Lab {
       snapshots: this.db.prepare('SELECT name FROM snapshot ORDER BY name').all().map(s => s.name),
       stages: Object.fromEntries(Object.keys(sources).map(table => [table, { ...sources[table], rows: state.raw[table].length }])),
       availableRoles: { ...grants, review: Object.keys(roleLabels).filter(role => canReview(role, state.design)) },
-      sets: state.sets, reminders: state.reminders, layers };
+      sets: state.sets, reminders: state.reminders, objectTypes:state.objectTypes ?? [], ontologySources, layers };
+  }
+
+  objectTypeColumns(source) {
+    return typeof source === 'string' && Object.hasOwn(ontologySources, source) ? ontologyColumns(ontologyRows(this.state, this.view, source)) : null;
+  }
+
+  customObjects(apiName, id, query) {
+    const definition = this.state.objectTypes?.find(type => type.apiName === apiName);
+    if (!definition) return { status:404, error:'Object Typeが見つかりません' };
+    const { index, missing, duplicates } = ontologyIndex(ontologyRows(this.state, this.view, definition.source), definition.key);
+    if (missing || duplicates) return { status:409, error:`現在の主キーを一意にできません（欠損 ${missing}件、重複 ${duplicates}件）` };
+    if (id !== null) {
+      const row = index.get(id);
+      return row ? ontologyObject(definition, id, row) : { status:404, error:'Objectが見つかりません' };
+    }
+    const term = (query.get('q') ?? '').toLowerCase().slice(0, 70);
+    const offset = Math.min(1_000_000, Math.max(0, Math.floor(Number(query.get('offset')) || 0)));
+    const limit = Math.min(100, Math.max(1, Math.floor(Number(query.get('limit')) || 25)));
+    const matches = [...index].filter(([, row]) => !term || definition.properties.some(key =>
+      String(row[key] ?? '').toLowerCase().includes(term)));
+    return { total:matches.length, rows:matches.slice(offset, offset + limit).map(([key, row]) => ontologyObject(definition, key, row)) };
   }
 
   page(kind, query) {

@@ -27,9 +27,10 @@
 | [University Hospitals Dorset SOP §1.4・2023年7月版](https://uhdlocalguidelines.s3.amazonaws.com/Theatre-and-Recovery-UHD-Elective-Planning.pdf#page=9)・[別施設の手術台帳更新工程](https://informatics.bmj.com/content/bmjhci/33/1/e101949/DC1/embed/inline-supplementary-material-1.pdf#page=5) | 同一診療科または全診療科への Offer Out、Available Sessions での承認・取下げ、模擬手術台帳への変更と取込照合を実装。元の日付と手術室を維持し、予約済みの枠と担当医の同時間帯の掛け持ちを拒否する。募集・確定の役割、再取込での照合、単一担当医とAM／PMの判定はLabの設計。SOPは施設固有の当時の資料。 |
 | [NHS 公式製品デモ 1:50・予約依頼](https://www.youtube.com/watch?v=zopIMaO1CMo&t=110s) | Labでは希望セッションを省略でき、依頼理由とコメントを保存できる。予約担当は現在の診療科・担当医・日程・容量の条件から枠を選び、確定時に条件を再評価する。依頼時の指定と確定枠を区別し、Traceを関連付ける。理由分類はLabの再構築。担当医と予定時間は経路から表示し、依頼画面での上書きは未対応。 |
 | [Foundry Pipeline Builder の画面](https://www.palantir.com/docs/foundry/pipeline-builder/navigation#edit) | 公式画面の入出力・変換ノードと、選択ノードのデータプレビューを比較。Labでは定義済みのノードを選び、実データを表示して照合・履歴・鮮度を変更し、取込を実行する。自由なグラフ編集、複数の実行環境、ブランチ提案の製品操作には未対応。 |
+| [Foundry Object Type の作成](https://www.palantir.com/docs/foundry/object-link-types/create-object-type) | データセットから列を選び、主キー・タイトル・プロパティを設定する。Labでは重複または欠損のあるキーを拒否し、登録後は Object Explorer から取込元の行を開ける。公式手順の保存前レビューと分岐は、Labでは共有世界への1回の登録で代替する。 |
 | [Foundry AIP Logic の画面](https://www.palantir.com/docs/foundry/logic/getting-started#application-interface) | 公式画面は入力・ブロック・出力の編集、Debugger、Runパネル。Labは入力と出力、実行前に選ぶ業務タスク、提案を提示し、ツール実行とActionは Explorer に記録する。汎用ブロック編集、モデル選択、公式AIP実行環境は未対応。 |
 
-公式製品デモの該当場面、研修資料と製品ドキュメントの画面、LabのWindows Chromeスクリーンショットを照合した。`npm.cmd run verify:windows` が `output/playwright/windows-*/` に `operations.png`、`overview.png`、`request.png`、`pipeline.png`、`trace.png`、`aip.png`、`compact.png` を出力する。ブラウザE2EはDiary、振替承認、課題の解決後の画面を `output/playwright/results/` に `theatre-diary.png`、`offer-available.png`、`theatre-task-resolved.png` として保存する。Chesterfield と Aviation の動画は公開字幕で照合した。非公開テナント操作は **NOT VERIFIED**。
+公式製品デモの該当場面、研修資料と製品ドキュメントの画面、LabのWindows Chromeスクリーンショットを照合した。`npm.cmd run verify:windows` が `output/playwright/windows-*/` に `operations.png`、`overview.png`、`request.png`、`pipeline.png`、`trace.png`、`aip.png`、`compact.png` を出力する。ブラウザE2Eは `output/playwright/results/` に `theatre-diary.png`、`offer-available.png`、`theatre-task-resolved.png`、`dataset-object.png` を保存する。Chesterfield と Aviation の動画は公開字幕で照合した。非公開テナント操作は **NOT VERIFIED**。
 
 ## 製品対応
 
@@ -38,8 +39,8 @@
 | Home／プロジェクト管理 | プロジェクト名変更、リソースをフォルダーに移動し絞り込み | 任意ファイルのアップロード、組織間共有は対象外 |
 | Data Connection／Datasets／Data Lineage | 取込元とスキーマ、CSV出力、編集、遅延、現行データ、Traceによる依存と反映の確認 | ローカル合成ソース。実 PAS/EPR、Foundryエージェント、分散処理は未接続 |
 | Pipeline Builder | 重複解決、患者キー、術前評価鮮度のルールを変え、取込とデータプレビューを実行 | ケース固有のDAG。汎用変換の作成や製品のコラボレーション機能は未実装 |
-| Ontology Manager | 型名、業務条件、Linkの照合、Interfaceの構成、Actionのロールを変更 | ケースの既存型が対象。任意の型・プロパティ・Actionの新規作成は未実装 |
-| Object Explorer／Views／Sets | Object、関連レコード、ソースと、条件を保存した集合を検査 | Foundryの検索構文や汎用グループアクセスとの互換性は対象外 |
+| Ontology Manager | 単一の取込済みデータセットやPipeline出力から Object Type を登録。既存業務の型名、Linkの照合、Interfaceの構成、Actionのロールも変更できる | 新規型のプロパティは接続元の列から選択。複数ソースの型、計算式、任意の Link Type・Action Type の新規作成は未実装 |
+| Object Explorer／Views／Sets | Object、関連レコード、ソースと、条件を保存した集合を検査。登録した型の検索と主キーによる取得 | 保存済み集合は既存の業務型に対応。Foundryの検索構文や汎用グループアクセスとの互換性は対象外 |
 | Functions／Actions／Action Log | 適合性、申請・レビュー・適用・予約・差し戻し・取消・実施、課題の割当と引継ぎ、監査とロールバック | 本番病院の承認細則は非公開。予約台帳はローカル |
 | Workshop | 状態を共有する業務アプリ、共有／診療科別の切り替え | ウィジェット・変数・イベントを新規に組むエディターは未実装 |
 | Developer Console／OSDK | リソースのJSON、Node.jsクライアントでObject取得とAction | PalantirのAPI、認証、コード生成との互換性は対象外 |
@@ -55,20 +56,22 @@ Windows ビルド26300、AMD Ryzen 5 7430U、RAM 15.4 GiB、Node 24.14.0。Chrom
 
 | 測定項目 | 目標 | 実測 |
 |---|---:|---:|
-| 新規DBで起動し集計API応答 | 3,000ms | 884ms |
-| Chromeで業務一覧と選択行の操作を表示 | 3,000ms | 1,008ms |
-| 集計API p95（30回） | 250ms | 10ms |
-| 取込Action p95（15回） | 500ms | 329ms |
-| 84日比較 | 2,000ms | 485ms |
-| 既存DBでプロセス再起動し集計API応答 | 参考 | 561ms |
+| 新規DBで起動し集計API応答 | 3,000ms | 964ms |
+| Chromeで業務一覧と選択行の操作を表示 | 3,000ms | 1,001ms |
+| 集計API p95（30回） | 250ms | 11ms |
+| 取込Action p95（15回） | 500ms | 475ms |
+| 84日比較 | 2,000ms | 455ms |
+| 既存DBでプロセス再起動し集計API応答 | 参考 | 999ms |
 
-ブラウザ回帰の直後に実行した1回目は取込p95が535msで目標を超えた。目標を据え置いた単独再実行は248msと329msで通過した。
+取込p95は実行間で変動した。Diary追加時は535msで目標を超え、単独再実行で248msと329msを記録した。Object Type追加時は625msで目標を超え、再実行は475msだった。目標は500msのまま。測定条件は初期の型構成。
 
 初期画面は待機3,773件、18週以上1,180件、予約427件、84日以内の利用可能時間に対する予約分42.0%。Chromeから `RTT-00661` を予約し、プロセス再起動後に `L-001` の予約として確認。390px幅の Chrome で手術一覧とDiaryが画面幅に収まることを確認した。表とタブは領域内を横スクロールする。
 
-ビルド、サーバーテスト5件、ChromeとEdgeでそれぞれE2E 5件が通過。枠未指定の予約依頼のほか、空の手術枠 `L-001` を整形外科 `ST-1` から一般外科 `ST-6` に振り替えた。適用時には元台帳の変更と取込前の旧担当を、再取込後は担当医、診療科、候補、稼働率の集計先とTraceを確認した。症例追加ではリロード後も課題が残り、臨床担当から予約担当に引き継ぎ、予約台帳で確認した症例とTraceを解決記録に結んだ。サーバーテストでは担当外の更新の拒否、却下、実験の復元、募集範囲の違反、担当医の欠勤と予定の重複、振替処理中の予約拒否、取下げ後の旧レビューの保持も検証した。
+ビルド、サーバーテスト6件、ChromeとEdgeでそれぞれE2E 6件が通過。枠未指定の予約依頼のほか、空の手術枠 `L-001` を整形外科 `ST-1` から一般外科 `ST-6` に振り替えた。適用時には元台帳の変更と取込前の旧担当を、再取込後は担当医、診療科、候補、稼働率の集計先とTraceを確認した。症例追加ではリロード後も課題が残り、臨床担当から予約担当に引き継ぎ、予約台帳で確認した症例とTraceを解決記録に結んだ。サーバーテストでは担当外の更新の拒否、却下、実験の復元、募集範囲の違反、担当医の欠勤と予定の重複、振替処理中の予約拒否、取下げ後の旧レビューの保持も検証した。
 
 Diaryで予約した症例と術前評価を読み、その経路を開いた。別タブから職員の不在を適用して取り込むと、Diaryはリロードなしで要対応に変わり、解除と再取込で復旧した。日程の切り替えと担当医の絞り込みも確認した。術前評価ソースの変更は取込後にDiaryへ反映されることをサーバーテストで確認した。
+
+EPRの経路IDを Object Type の主キーに指定すると、重複39件で登録を拒否した。一意な `row` に切り替えると4,239件の型を登録でき、リロード後の Object Explorer から `RTT-00007-OLD` のソース行を開いた。既存ソースの変更は取込後に反映された。設計変更でPipeline出力のキーが再び重複すると、取得を止めてTraceに件数を残し、設計を元に戻すと取得が復旧した。
 
 同じ予約を確定した後の14日比較。充足率の分母は、既存予約を差し引いた手術室の空き6,135分。
 

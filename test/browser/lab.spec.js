@@ -247,3 +247,31 @@ test('assigns a theatre task, hands it off, and resolves it against a booked cas
   await detail.getByRole('button', { name:'対応のTrace' }).last().click();
   await expect(page.getByRole('heading', { name:'関連トレース' })).toBeVisible();
 });
+
+test('rejects a duplicate dataset key, registers an object type and opens the exact source row', async ({ page }, testInfo) => {
+  await page.goto('/#platform/ontology');
+  const add = page.getByRole('button', { name:'Object Typeを作成', exact:true });
+  await expect(add).toBeDisabled();
+  await role(page, 'fde');
+  await add.click();
+  const dialog = page.getByRole('dialog', { name:'Object Typeを作成' });
+  await dialog.getByLabel('表示名', { exact:true }).fill('経路履歴');
+  await dialog.getByLabel('API名', { exact:true }).fill('PathwayHistory');
+  await dialog.getByLabel('データセット').selectOption('epr');
+  await dialog.getByLabel('主キー').selectOption('id');
+  await dialog.getByLabel('タイトルキー').selectOption('id');
+  await dialog.getByRole('button', { name:'検証して登録' }).click();
+  await expect(dialog.getByText('主キーを一意にできません（欠損 0件、重複 39件）', { exact:true })).toBeVisible();
+  await dialog.getByLabel('主キー').selectOption('row');
+  await dialog.getByRole('button', { name:'検証して登録' }).click();
+  await expect(dialog).toBeHidden();
+  await page.reload();
+  await page.getByRole('button', { name:'経路履歴をObject Explorerで開く', exact:true }).click();
+  await page.getByRole('searchbox', { name:'Objectを検索' }).fill('RTT-00007-OLD');
+  await page.getByRole('button', { name:'主キー RTT-00007-OLD', exact:true }).click();
+  await expect(page.getByRole('heading', { name:'RTT-00007', exact:true })).toBeVisible();
+  await page.screenshot({ path:testInfo.outputPath('dataset-object.png') });
+  await page.getByRole('button', { name:'元データを開く' }).click();
+  const source = page.getByRole('complementary').filter({ has:page.getByRole('heading', { name:'元レコード' }) });
+  await expect(source.locator('pre')).toContainText('"row": "RTT-00007-OLD"');
+});

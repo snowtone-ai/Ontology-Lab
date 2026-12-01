@@ -49,7 +49,7 @@ server.on('request', async (request, response) => {
   try {
     if (request.headers.host !== host + ':' + port) return send(response, { error: '127.0.0.1からアクセスしてください' }, 403);
     const url = new URL(request.url, origin);
-    const [, api, route, value] = url.pathname.split('/');
+    const [, api, route, value, objectKey] = url.pathname.split('/');
     if (api === 'api') {
       lab.refresh();
       if (request.method === 'POST') {
@@ -96,6 +96,14 @@ server.on('request', async (request, response) => {
         return response.end(csv);
       }
       if (route === 'pipeline') return send(response, lab.preview(url.searchParams.get('stage')));
+      if (route === 'ontology-columns') {
+        const columns = lab.objectTypeColumns(url.searchParams.get('source'));
+        return columns ? send(response, columns) : send(response, { error:'データセットが見つかりません' }, 404);
+      }
+      if (route === 'custom-objects') {
+        const result = lab.customObjects(decodeURIComponent(value ?? ''), objectKey === undefined ? null : decodeURIComponent(objectKey), url.searchParams);
+        return send(response, result, result.status ?? 200);
+      }
       if (route === 'booking-options') return send(response, lab.bookingOptions(decodeURIComponent(value ?? '')));
       if (['session', 'pathway', 'trace', 'request', 'offer', 'theatre-task'].includes(route)) {
         const result = lab.detail(route, decodeURIComponent(value ?? ''));

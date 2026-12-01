@@ -239,6 +239,48 @@ test('theatre tasks enforce assignment, hand off atomically and resolve against 
   }
 });
 
+test('registers dataset-backed object types with audited primary-key validation and live source data', () => {
+  const lab = new Lab(':memory:');
+  try {
+    const command = { kind:'createObjectType', apiName:'PathwayHistory', label:'経路履歴', source:'epr', key:'id', title:'id',
+      properties:['id','row','priority'] };
+    const query = new URLSearchParams({ q:'RTT-00007', limit:1 });
+    mutate(lab, 'fde', { kind:'save', name:'Before types' });
+    mutate(lab, 'scheduler', command, 403);
+    const failed = mutate(lab, 'fde', command, 409);
+    assert.equal(lab.summary().objectTypes.length, 0);
+    assert.equal(lab.detail('trace', failed.trace).events.find(event => event.layer === 'dataset').detail.duplicates, 39);
+    const registered = mutate(lab, 'fde', { ...command, key:'row' });
+    assert.equal(registered.result.objects, 4239);
+    assert.equal(lab.detail('trace', registered.trace).events.find(event => event.layer === 'ontology').detail.source, 'epr');
+    mutate(lab, 'fde', { ...command, key:'row' }, 409);
+    const results = lab.customObjects('PathwayHistory', null, query);
+    assert.equal(results.total, 2);
+    assert.equal(results.rows.length, 1);
+    const old = lab.customObjects('PathwayHistory', 'RTT-00007-OLD', query);
+    assert.equal(old.title, 'RTT-00007');
+    assert.deepEqual(old.origin, { mode:'data', tab:'epr', id:'RTT-00007-OLD' });
+    mutate(lab, 'fde', { kind:'edit', table:'epr', id:'RTT-00007-OLD', value:'P2' });
+    assert.equal(lab.customObjects('PathwayHistory', old.id, query).properties.priority, 'P4');
+    const imported = mutate(lab, 'fde', { kind:'run' });
+    assert.equal(lab.customObjects('PathwayHistory', old.id, query).properties.priority, 'P2');
+    assert.equal(lab.detail('trace', imported.trace).events.find(event => event.title === '登録した型の主キーを再評価').detail[0].indexed, 4239);
+    mutate(lab, 'fde', { ...command, apiName:'CanonicalCase', source:'canonicalPathways', key:'sourceId', properties:['id','sourceId','priority'] });
+    const invalidated = mutate(lab, 'fde', { kind:'design', key:'dedupe', value:false });
+    assert.equal(lab.customObjects('CanonicalCase', null, query).status, 409);
+    const typeCheck = lab.detail('trace', invalidated.trace).events.find(event => event.title === '登録した型の主キーを再評価')
+      .detail.find(type => type.apiName === 'CanonicalCase');
+    assert.equal(typeCheck.duplicates, 39);
+    assert.equal(typeCheck.indexed, 0);
+    mutate(lab, 'fde', { kind:'design', key:'dedupe', value:true });
+    assert.equal(lab.customObjects('CanonicalCase', null, query).total, 1);
+    mutate(lab, 'fde', { kind:'restore', id:'Before types' });
+    assert.equal(lab.customObjects('PathwayHistory', null, query).status, 404);
+  } finally {
+    lab.db.close();
+  }
+});
+
 test('Gemini structured tools validate candidates, trace calls, and leave approval to roles', async () => {
   const lab = new Lab(':memory:');
   try {
