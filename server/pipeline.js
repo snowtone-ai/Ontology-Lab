@@ -82,7 +82,7 @@ export function build(state, design = state.design) {
     const assigned = s.anaesthetist_ids ?? [];
     const reserved = s.anaesthetist_required ? reservedAnaesthetists(s, sameDay.get(s.day)) : null;
     const covered = !reserved || assigned.some(id => anaesthetists.get(id)?.available && !reserved.has(id));
-    const anaesthesia = { required:Boolean(s.anaesthetist_required), assigned, covered };
+    const anaesthesia = { required:s.anaesthetist_required ?? null, assigned, covered };
     const anaesthesiaIssue = !covered && (assigned.length ? '配置した麻酔担当が勤務不可または二重割当' : '必要な麻酔担当が未配置');
     const availability = Boolean(staffing.available && room?.working && covered);
     const offer = offers.get(s.id);

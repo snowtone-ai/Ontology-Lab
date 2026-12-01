@@ -2,6 +2,10 @@ const nhs = 'https://www.england.nhs.uk/digitaltechnology/nhs-federated-data-pla
 const foundry = 'https://www.palantir.com/docs/foundry/';
 const rtt = 'https://www.england.nhs.uk/statistics/statistical-work-areas/rtt-waiting-times';
 export const evidence = {
+  interfaces: { type:'FACT', scope:'Palantir Foundry · Ontology', title:'Interfaces · Shared properties',
+    url:'https://www.palantir.com/docs/foundry/interfaces/implement-interface',
+    extra:'https://www.palantir.com/docs/foundry/workshop/ontology-interfaces',
+    summary:'Object Typeのローカル項目をInterfaceの共通項目に対応付ける。検索可能なInterfaceでは異なる型のObjectを一つの集合から読める。Labは登録した型の文字列・数値・真偽値とWorkshopの表示に対応する。' },
   dpia: {
     type: 'FACT', scope: 'NHS · 2024 DPIA（表紙・改訂表 v2.0）', title: 'Inpatient Care Co-ordination Solution DPIA',
     url: 'https://www.england.nhs.uk/wp-content/uploads/2025/06/fdp-dpia-inpatient-css.pdf#page=10',
@@ -38,6 +42,15 @@ export const evidence = {
   kingston: { type: 'FACT', scope: 'NHS · 2026年3月30日', title: 'Kingston Hospital · Case study',
     url: 'https://www.england.nhs.uk/long-read/kingston-hospital-improving-use-of-surgical-theatres-with-nhs-fdp/',
     summary: '2023年4月に採用。NHS Englandの事例報告によると、導入前はメールと古いExcelから予約に必要な情報を集めていた。病院固有のEPR製品やテーブル名はこの事例では示されていない。' },
+  governance: { type:'FACT', scope:'NHS · 2024 DPIA p.1、5–6', title:'Inpatients CCS · データの管理責任',
+    url:'https://www.england.nhs.uk/wp-content/uploads/2025/06/fdp-dpia-inpatient-css.pdf#page=5',
+    summary:'FDPではTrustとICBが各自のインスタンスを管理する。Inpatients CCSで個人データの処理とアクセスを決めるのはローカルTrust。NHS Englandはこの製品のデータや処理にアクセスしない。' },
+  northampton: { type:'FACT', scope:'NHS · 2024年10月18日 議事録', title:'Northamptonshire · 手術室と勤務表の分断',
+    url:'https://www.england.nhs.uk/long-read/federated-data-platform-check-and-challenge-group-minutes-and-action-notes-18-october-2024/',
+    summary:'現場報告によると、導入前は職種別勤務表と手術管理の情報が別のシステムにあり、手術枠の稼働改善に必要な情報へアクセスしにくかった。' },
+  perioperative: { type:'FACT', scope:'NHS · 手術・周術期ケアの改善指針', title:'Theatres, surgery and perioperative care',
+    url:'https://www.england.nhs.uk/long-read/theatres-surgery-and-perioperative-care/',
+    summary:'術前評価の結果と状態を予約担当が参照できると、適切な予定を立てやすくなる。Labは評価結果の患者キーが未照合の場合に候補への影響を実験できる。' },
   caseVideo: { type: 'FACT', scope: 'NHS · 2025年2月 公開映像', title: 'Chesterfield Royal Hospital · NHS England',
     url: 'https://www.youtube.com/watch?v=Yj5D6Y8Pf6o&t=43s', extra: 'https://www.youtube.com/watch?v=Yj5D6Y8Pf6o&t=71s',
     summary: '43秒付近で紙・壁面とExcelによる旧運用、71秒付近で空き枠を指標と現場判断で調べる流れを説明。Chesterfieldの運用。' },
@@ -138,7 +151,7 @@ export const products = [
   ['含む', 'Datasets', '入力行と論理データセットのページング・検索', 'datasets', 'aviation'],
   ['含む', 'Data Lineage', '取込・変換・書き込みをTraceで追跡', 'lineage', 'aviationStructure'],
   ['部分', 'Pipeline Builder', '定義済みグラフの照合・重複解決・鮮度の変更、手動実行', 'pipeline', 'pipelineDesign'],
-  ['部分', 'Ontology Manager', 'データセットからObject Typeを登録し、外部キーでLinkを作成・編集', 'ontology', 'ontology'],
+  ['部分', 'Ontology Manager', 'Object Typeの登録、外部キーのLink、共通項目のInterfaceを構成', 'ontology', 'ontology'],
   ['含む', 'Object Explorer / Views / Sets', 'Object・ソース・関連Linkの閲覧、フィルター条件の保存', 'objects', 'ontology'],
   ['部分', 'Functions / Action Types', '適合性関数、対象Object・Link・ルール・提出条件の設計、業務Actionの実行', 'functions', 'actionTypes'],
   ['部分', 'Workshop', 'Object Setと選択行のActionを構成し、下書きとローカル公開版を操作', 'workshop', 'workshop'],

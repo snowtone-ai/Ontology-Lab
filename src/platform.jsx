@@ -3,6 +3,7 @@ import { Button, Callout, HTMLSelect, Icon, InputGroup, Tag } from '@blueprintjs
 import { ActionTypeManager, ObjectActions } from './action-types.jsx';
 import { Comparison } from './discovery.jsx';
 import { evidence, products } from './evidence.js';
+import { InterfaceObjects, RegisteredInterfaces } from './interfaces.jsx';
 import { PathwayDetail } from './operations.jsx';
 import { RegisteredLinks, RegisteredObjects, RegisteredTypes } from './ontology.jsx';
 import { DataTable, EvidenceButton, Heading, Json, Loading, PagedTable, pathwayColumns, useApi } from './ui.jsx';
@@ -123,38 +124,43 @@ function Ontology({ ctx }) {
         <Button disabled={!pathway.trim() || pathway === ctx.summary.design.pathwayLabel} onClick={() => ctx.act({ kind:'design', key:'pathwayLabel', value:pathway })}>名称を更新</Button></label>
     </div>
     <DataTable rows={[
-      {id:'patient', label:ctx.summary.design.patientLabel, origin:'Patient identity crosswalk', properties:'id, mrn, preopId', interface:'—'},
-      {id:'pathway', label:ctx.summary.design.pathwayLabel, origin:'Canonical Pathway', properties:'id, patient, referred, weeks, priority, ready, status', interface:'OperationalRecord'},
-      {id:'session', label:'Theatre Session', origin:'Session + Staff + Theatre', properties:'id, date, staff, availability, equipment, beds', interface:'OperationalRecord'},
-      {id:'alert', label:'Elective Alert', origin:'Derived flags', properties:'id, pathway, reasons, acknowledged', interface:'OperationalRecord'},
-    ]} columns={[[ 'label','Object Type' ],['origin','Datasource'],['properties','Properties'],['interface','Interface']]} />
+      {id:'patient', label:ctx.summary.design.patientLabel, origin:'Patient identity crosswalk', properties:'id, mrn, preopId'},
+      {id:'pathway', label:ctx.summary.design.pathwayLabel, origin:'Canonical Pathway', properties:'id, patient, referred, weeks, priority, ready, status'},
+      {id:'session', label:'Theatre Session', origin:'Session + Staff + Theatre', properties:'id, date, staff, availability, equipment, beds'},
+      {id:'alert', label:'Elective Alert', origin:'Derived flags', properties:'id, pathway, reasons, acknowledged'},
+    ]} columns={[[ 'label','Object Type' ],['origin','Datasource'],['properties','Properties']]} />
     <div className="setting-grid"><Setting name="linkReadiness" ctx={ctx} /><Setting name="allowSchedulerReview" ctx={ctx} /></div>
-    <p className="muted small">OperationalRecordはIDと状態を共有する参照用インターフェースです。型と認可の変更を、Object Explorerと予約ポリシーで検査できます。</p>
     <RegisteredTypes ctx={ctx} />
     <RegisteredLinks ctx={ctx} />
+    <RegisteredInterfaces ctx={ctx} />
   </section>;
 }
 
 function Objects({ ctx }) {
   const customTarget = ctx.target?.match(/^type:([^:]+)(?::(.*))?$/);
   const [filter, setFilter] = useState('all');
-  const [type, setType] = useState(customTarget ? 'type:' + customTarget[1] : 'pathways');
+  const [type, setType] = useState(customTarget ? 'type:' + customTarget[1] :
+    ctx.target?.startsWith('interface:') ? ctx.target : 'pathways');
   const [q, setQ] = useState('');
   const [name, setName] = useState('');
   const [id, setId] = useState(ctx.target);
   const registered = ctx.summary.objectTypes.find(item => 'type:' + item.apiName === type);
-  const builtIn = !type.startsWith('type:');
+  const shared = ctx.summary.interfaces.find(item => 'interface:' + item.apiName === type);
+  const builtIn = !type.includes(':');
   const preview = useApi(builtIn && type !== 'pathways' && type + '?limit=1', ctx.version).data?.rows[0];
   const detail = useApi(builtIn && !['pathways', 'sessions'].includes(type) && id ? type + '?q=' + encodeURIComponent(id) : null, ctx.version);
   const session = useApi(type === 'sessions' && id ? 'session/' + encodeURIComponent(id) : null, ctx.version);
   const columns = type === 'pathways' ? pathwayColumns : Object.keys(preview ?? {}).slice(0, 7).map(key => [key,key]);
   const options = ['pathways','patients','sessions','alerts'].map(value => ({value,label:value}));
   options.push(...ctx.summary.objectTypes.map(({ apiName, label }) => ({value:'type:' + apiName,label})));
-  if (!builtIn && !registered) options.push({value:type,label:'型が見つかりません'});
+  options.push(...ctx.summary.interfaces.map(({ apiName, label }) => ({value:'interface:' + apiName,label:label + ' · Interface'})));
+  if (!builtIn && !registered && !shared) options.push({value:type,label:'型が見つかりません'});
   return <div className="stack"><section className="panel">
     <div className="panel-header"><h2>Object Sets</h2><HTMLSelect aria-label="Object Type" value={type} options={options}
       onChange={e => { setType(e.target.value);setId(null);setQ(''); }} /></div>
-    {registered ? <RegisteredObjects key={type} definition={registered} ctx={ctx} initialId={type === 'type:' + customTarget?.[1] ? customTarget[2] : null} /> : !builtIn ? <p className="detail muted">Object Typeが見つかりません。</p> : <>
+    {shared ? <InterfaceObjects key={type} ctx={ctx} definition={shared} /> :
+      registered ? <RegisteredObjects key={type} definition={registered} ctx={ctx} initialId={type === 'type:' + customTarget?.[1] ? customTarget[2] : null} /> :
+        !builtIn ? <p className="detail muted">型が見つかりません。</p> : <>
     <div className="filters"><InputGroup aria-label="Objectを検索" type="search" leftIcon="search" placeholder="Objectを検索" value={q} onChange={e => setQ(e.target.value)} />
       {type === 'pathways' && <HTMLSelect aria-label="Object Set条件" value={filter} options={['all','waiting','booked','deferred','completed','removed']} onChange={e => setFilter(e.target.value)} />}</div>
     <PagedTable key={type} route={type} query={{ q, ...(type === 'pathways' ? { filter } : {}) }} version={ctx.version} columns={columns}

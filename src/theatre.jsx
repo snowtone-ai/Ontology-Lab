@@ -8,15 +8,18 @@ const offerStatus = offer => offer.status === 'applied' ? '手術台帳更新済
 const taskInitial = { type:'cases', assignee:'scheduler', comment:'' };
 const taskOperations = { comment:'コメントを追加', resolve:'解決して閉じる', dismiss:'却下して閉じる', followup:'閉じてフォローアップ' };
 const assignmentStatuses = { pending:'取込待ち', confirmed:'取込照合済み', unavailable:'取込時に勤務不可' };
+const historyLabels = { ...taskOperations, create:'課題の作成', confirmAssignment:'取込で配置を照合', retryAssignment:'取込で再対応が必要' };
 
 export function TaskStatus({ status }) {
+  if (status === 'assignmentPending') return <Tag minimal intent="warning">配置の取込待ち</Tag>;
   return status === 'dismissed' ? <Tag minimal>却下済み</Tag> : <Status value={status} />;
 }
 
-function TaskFields({ task, change, roles }) {
+function TaskFields({ task, change, roles, allowAnaesthetist }) {
   return <>
     <label className="field">課題の種類<HTMLSelect fill aria-label="課題の種類" value={task.type} onChange={e => change({ ...task, type:e.target.value })}
-      options={Object.entries(theatreTaskTypes).map(([value,label]) => ({value,label}))} /></label>
+      options={Object.entries(theatreTaskTypes).filter(([value]) => value !== 'anaesthetist' || allowAnaesthetist)
+        .map(([value,label]) => ({value,label}))} /></label>
     <label className="field">課題の担当<HTMLSelect fill value={task.assignee} onChange={e => change({ ...task, assignee:e.target.value })}
       options={theatreTaskAssignees.map(value => ({value,label:roles[value]}))} /></label>
     <label className="field">依頼内容<TextArea fill value={task.comment} maxLength={500} onChange={e => change({ ...task, comment:e.target.value })} /></label>
@@ -30,7 +33,8 @@ export function TaskControls({ session, ctx }) {
   return <>
     {canCreate && <div className="actions"><Button icon="add" onClick={() => { setTask(taskInitial); setOpen(true); }}>手術枠の課題を追加</Button></div>}
     <Dialog title="手術枠の課題を追加" isOpen={open} onClose={() => setOpen(false)}>
-      <DialogBody><p>{session.id} · {session.date} · {session.theatre}</p><TaskFields task={task} change={setTask} roles={ctx.summary.roles} /></DialogBody>
+      <DialogBody><p>{session.id} · {session.date} · {session.theatre}</p>
+        <TaskFields task={task} change={setTask} roles={ctx.summary.roles} allowAnaesthetist={session.anaesthetist_required !== false} /></DialogBody>
       <DialogFooter actions={<>
         <Button onClick={() => setOpen(false)}>閉じる</Button>
         <Button intent="primary" disabled={!task.comment.trim() || ctx.busy} onClick={async () => {
@@ -73,7 +77,7 @@ export function TaskDetail({ id, ctx }) {
     </dl>
     <div className="section-title"><h3>対応履歴</h3></div>
     <ul className="history-list">{task.history.map(({ role, operation, date, comment, trace }) => <li key={trace}>
-      <strong>{operation === 'create' ? '課題の作成' : taskOperations[operation]}</strong>
+      <strong>{historyLabels[operation]}</strong>
       <p className="muted small">{date} · {roles[role]}</p><p>{comment}</p>
       <Button size="small" variant="minimal" onClick={() => ctx.navigate('explorer', 'all', trace)}>対応のTrace</Button>
     </li>)}</ul>
@@ -87,8 +91,14 @@ export function TaskDetail({ id, ctx }) {
       {needsAnaesthetist && (task.anaesthetists.length ? <label className="field">配置する麻酔担当
         <HTMLSelect fill aria-label="配置する麻酔担当" value={validAnaesthetist ? anaesthetist : ''}
           options={[{value:'',label:'選択…'}, ...task.anaesthetists.map(value => ({value,label:value}))]}
-          onChange={e => setAnaesthetist(e.target.value)} /></label> : <p className="muted">現在選べる麻酔担当はいません。</p>)}
-      {operation === 'followup' && <fieldset><legend>フォローアップ先</legend><TaskFields task={followup} change={setFollowup} roles={roles} /></fieldset>}
+          onChange={e => setAnaesthetist(e.target.value)} /></label> :
+        !ctx.summary.stages.anaesthetists.rows ? <div className="actions">
+          <p className="muted">麻酔担当のロスターが必要です。</p>
+          <Button disabled={ctx.busy || !ctx.summary.availableRoles.scenario.includes(ctx.role)}
+            onClick={() => ctx.act({ kind:'scenario', scenario:'anaesthesiaRoster' })}>合成の麻酔ロスターを登録</Button>
+        </div> : <p className="muted">現在選べる麻酔担当はいません。</p>)}
+      {operation === 'followup' && <fieldset><legend>フォローアップ先</legend>
+        <TaskFields task={followup} change={setFollowup} roles={roles} allowAnaesthetist={task.allowAnaesthetist} /></fieldset>}
       <div className="actions"><Button intent="primary" disabled={ctx.busy || !comment.trim() || needsBooking && !validBooking ||
         needsAnaesthetist && !validAnaesthetist || operation === 'followup' && !followup.comment.trim()}
         onClick={async () => {
@@ -96,7 +106,7 @@ export function TaskDetail({ id, ctx }) {
           if (!result) return;
           setComment(current => current === comment ? '' : current);
           if (result.result?.task) ctx.navigate('operations', 'theatreActions', result.result.task);
-        }}>{taskOperations[operation]}</Button></div>
+        }}>{needsAnaesthetist ? '配置して取込を待つ' : taskOperations[operation]}</Button></div>
     </> : <p className="muted">更新できる担当は {roles[task.assignee]} と運用管理者です。</p>)}
     <div className="detail-foot">
       <Button size="small" variant="minimal" onClick={() => ctx.navigate('operations', 'sessions', task.session)}>セッションを開く</Button>

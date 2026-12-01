@@ -4,12 +4,18 @@ import { evidence } from './evidence.js';
 import { Confirm, DataTable, EvidenceBody, EvidenceButton, Heading, Json, Loading, PagedTable, Subnav, useApi } from './ui.jsx';
 
 const worldTabs = [['workflow','導入前の業務'], ['staff','組織・人員'], ['theatres','手術室・設備'], ['beds','病床'], ['compare','導入前後を比較']];
-const fieldWork = [
-  ['1', '入院待機リストを抽出', 'Elective access', 'EPRからRTT、診療科、予定手術を確認する。履歴行と現行行が混在すると、待機数と優先度の判断がずれる。', 'epr'],
-  ['2', '術前評価を別システムで確認', 'POA nursing', '予定手術に術前評価が揃っているかを照合する。POAの患者IDとEPRのMRNは別体系で、同一人物に複数経路があり得る。', 'preop'],
-  ['3', '空き枠と勤務・休暇を突き合わせる', 'Booking office', 'Excel上の空き枠だけでは担当医・手術室・病床を確保できるか判断できない。変更はメールや部門台帳に分散する。', 'sessions'],
-  ['4', '一覧の修正と予約を戻す', 'Data quality / Theatre operations', '待機リスト検証の判断は品質担当へ伝え、元のEPRで追認する。予約担当は予約・取消を台帳に反映する。', 'staff'],
-];
+const fieldWork = {
+  access: { name:'待機リスト担当', decides:'EPRの現行行を確認し、手術を待つ経路と臨床優先度を抽出する。',
+    bottleneck:'旧行が紛れたり重複したりすると、待機件数や候補の優先順位が変わる。', sources:['patients','epr'], evidence:'dpia', route:['operations','pathways'] },
+  preop: { name:'術前評価担当', decides:'手術に必要な術前評価が揃ったかを確認し、次の判断に使える状態を伝える。',
+    bottleneck:'術前評価とEPRで患者IDの体系が異なると、評価済みでも経路に結び付かない。', sources:['preop'], evidence:'perioperative', route:['operations','poa'] },
+  theatre: { name:'手術室・勤務担当', decides:'担当医の勤務と休暇、手術室、機器、病床の予定を確認する。',
+    bottleneck:'空き枠があっても、必要な人員・設備・病床の一つが不足すれば計画を立て直す。', sources:['staff','staffLeave','anaesthetists','theatres','beds'], evidence:'northampton', route:['operations','diary'] },
+  scheduler: { name:'予約担当', decides:'候補の手術時間と術前評価を、担当医と施設の空き枠に突き合わせる。予約・取消を手術台帳に記録する。',
+    bottleneck:'メールと別々の表で日時を調整すると、回答待ちの間に空き時間や勤務の予定が変わり得る。', sources:['sessions'], evidence:'kingston', route:['operations','requests'] },
+  quality: { name:'データ品質担当', decides:'待機リストの修正内容を確認し、元のEPRへ適用する。',
+    bottleneck:'共有表だけ直すと、次のEPR抽出で古い値が戻る。修正後の元データまで確かめる必要がある。', sources:['epr'], evidence:'dpia', route:['operations','writeback'] },
+};
 const scenarioTypes = [
   ['absence', '医師の欠勤', 'staff'], ['leave', '時間帯を指定した休暇', 'staff'], ['anaesthetistAbsence', '麻酔担当の欠勤', 'anaesthetists'],
   ['failure', '設備故障', 'theatres'], ['beds', '病床不足', 'beds'],
@@ -29,15 +35,15 @@ export function World({ ctx }) {
     </Heading>
     <Subnav tabs={worldTabs} current={current} change={tab => ctx.navigate('world', tab)} label="現場" />
     {current === 'workflow' ? <div className="split">
-      <section className="panel"><div className="panel-header"><div><h2>選択的手術の予約</h2><small>病院事例に基づく再構築</small></div><Tag minimal>RECONSTRUCTED</Tag></div>
-        <ol className="workflow">{fieldWork.map(([step, title, role, content, source]) => <li key={step}>
-          <span>{step}</span><div><small>{role}</small><h3>{title}</h3><p>{content}</p>
-            <Button variant="minimal" size="small" icon="database" onClick={() => ctx.navigate('data', source)}>元の台帳を調べる</Button>
-          </div></li>)}</ol></section>
+      <WorldHandoffs ctx={ctx} />
       <div className="stack">
         <section className="panel detail"><div className="detail-caption"><span className="eyebrow">NHS 組織</span><Tag minimal>FACT</Tag></div>
-          <h3>NHS England / ICB / Local Trust</h3><p>この製品ではTrustがローカルデータの管理者です。拠点と担当部門は、下の合成世界内で参照できます。</p>
-          <div className="actions"><Button icon="people" onClick={() => ctx.navigate('world', 'staff')}>診療科・担当医</Button><EvidenceButton id="dpia" open={ctx.openEvidence} /></div>
+          <dl className="world-governance">
+            <div><dt>NHS England</dt><dd>共通基盤を調達し、導入する組織向けにDPIAのひな型を作成。</dd></div>
+            <div><dt>Hospital Trust</dt><dd>Inpatients CCS のデータ管理者。院内の処理とアクセスを決定。</dd></div>
+            <div><dt>Integrated Care Board</dt><dd>FDP全体では、地域のICBも自組織のインスタンスとアクセスを管理。</dd></div>
+          </dl>
+          <div className="actions"><Button icon="people" onClick={() => ctx.navigate('world', 'staff')}>診療科・担当医</Button><EvidenceButton id="governance" open={ctx.openEvidence} /></div>
         </section>
         <section className="panel detail"><h3>導入のタイムライン</h3>
           <ol className="workflow">
@@ -54,6 +60,40 @@ export function World({ ctx }) {
           onSelect={row => ctx.navigate('data', current, row.id)} /></div><Scenario ctx={ctx} />
     </div>}
   </>;
+}
+
+function WorldHandoffs({ ctx }) {
+  const [selected, select] = useState('scheduler');
+  const team = fieldWork[selected];
+  const teamButton = (id, handoff) => <button type="button" aria-pressed={selected === id} onClick={() => select(id)}>
+    <strong>{fieldWork[id].name}</strong><span>{handoff}</span>
+  </button>;
+  return <section className="panel">
+    <div className="panel-header"><div><h2>選択的手術の分担と受け渡し</h2><small>関係図の担当を選び、判断と元台帳を確認できます。</small></div><Tag minimal>RECONSTRUCTED</Tag></div>
+    <div className="world-handoffs" role="group" aria-label="Trust内の担当と受け渡し">
+      <div className="world-inputs">
+        {teamButton('access', '待機経路と優先度')}
+        {teamButton('preop', '術前評価の結果')}
+        {teamButton('theatre', '勤務と施設の空き')}
+      </div>
+      <div className="world-handoff-label"><Icon icon="arrow-down" size={15} /> 予約判断へ</div>
+      {teamButton('scheduler', '3つの入力を照合し、手術台帳に確定を記録')}
+      <div className="world-handoff-label">待機リストの誤りは別ルートで修正</div>
+      {teamButton('quality', '待機リスト担当から修正内容を受け、元のEPRに戻す')}
+    </div>
+    <div className="detail world-team" aria-live="polite">
+      <h3>{team.name}の判断</h3><p>{team.decides}</p>
+      <p><strong>確認が止まる条件</strong> {team.bottleneck}</p>
+      <div className="actions" aria-label="現在の合成台帳">
+        {team.sources.map(id => {
+          const source = ctx.summary.stages[id];
+          return <Button key={id} size="small" icon="database" onClick={() => ctx.navigate('data', id)}>{source.name} · {source.rows.toLocaleString()} 行</Button>;
+        })}
+      </div>
+      <div className="actions"><Button variant="minimal" icon="arrow-right" onClick={() => ctx.navigate(...team.route)}>導入後の業務を見る</Button>
+        <EvidenceButton id={team.evidence} open={ctx.openEvidence} /></div>
+    </div>
+  </section>;
 }
 
 export function Scenario({ ctx }) {
@@ -82,6 +122,11 @@ export function Scenario({ ctx }) {
       <label className="field">休暇の状態<Html label="休暇の状態" value={status} values={[[ 'confirmed','確定' ],[ 'requested','申請中' ]]} change={setStatus} /></label>
       <div className="actions"><EvidenceButton id="staffLeave" open={ctx.openEvidence} />
         <Button variant="minimal" icon="database" onClick={() => ctx.navigate('data', 'staffLeave')}>休暇台帳を開く</Button></div>
+    </>}
+    {type === 'anaesthetistAbsence' && !ctx.summary.stages.anaesthetists.rows && <>
+      <p className="small muted">この台帳には麻酔担当が登録されていません。</p>
+      <Button icon="add" disabled={ctx.busy || !ctx.summary.availableRoles.scenario.includes(ctx.role)}
+        onClick={() => ctx.act({ kind:'scenario', scenario:'anaesthesiaRoster' })}>合成の麻酔ロスターを登録</Button>
     </>}
     <p className="small muted">元システムを更新します。手動取込または定期取込でOntologyへ反映されます。</p>
     <div className="actions"><Button intent="primary" icon="lightning" disabled={disabled} onClick={() => ctx.act(command)}>適用</Button>

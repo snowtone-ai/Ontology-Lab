@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { bookingRequestReasons, dateAt, demoAnaesthetists, initialDesign, initialState, roleLabels, sources } from './data.js';
+import { interfaceMapping, interfaceResult, interfaceShape } from './interfaces.js';
 import { builtInTypes, ontologyColumns, ontologyIndex, ontologyLink, ontologyObject, ontologyRows, ontologySources } from './ontology.js';
 import { bookingIssue, bookingPathIssue, build, compare, constraint, currentRows, metrics, suggest } from './pipeline.js';
 import { reservedAnaesthetists } from './roster.js';
@@ -19,6 +20,7 @@ export const grants = {
   set: ['fde', 'ds', 'scheduler', 'quality', 'manager', 'clinician'], project: ['fde'],
   function: ['fde', 'ds', 'scheduler', 'quality', 'manager', 'clinician', 'observer'],
   decision: ['ds', 'fde'], createObjectType: ['fde'], createLinkType: ['fde'], updateLinkType: ['fde'],
+  createInterface: ['fde'], mapInterface: ['fde'],
   saveActionType: ['fde'], executeActionType: ['clinician', 'scheduler'],
   workshopDraft: ['fde'], workshopPublish: ['fde'],
   ai: ['fde', 'ds', 'scheduler', 'clinician', 'quality', 'manager'],
@@ -80,6 +82,8 @@ function newTheatreTask(state, session, command, role, trace, parent) {
   const { type, assignee, comment } = command;
   requireRule(typeof type === 'string' && Object.hasOwn(theatreTaskTypes, type) && theatreTaskAssignees.includes(assignee),
     '課題の種類と担当を選択してください', 400);
+  requireRule(type !== 'anaesthetist' || state.raw.sessions.find(row => row.id === session)?.anaesthetist_required !== false,
+    '麻酔担当が不要と記録された手術枠には配置できません');
   requireRule(typeof comment === 'string' && comment.length <= 500 && comment.trim(), '依頼内容を500文字以内で入力してください', 400);
   const task = { id:randomUUID(), session, type, assignee, status:'open', initiatedOn:dateAt(state.clock), lastTrace:trace,
     history:[{ role, operation:'create', date:dateAt(state.clock), comment:comment.trim(), trace }] };
@@ -166,16 +170,20 @@ function traceRegisteredOntology(state, view, emit) {
   if (state.linkTypes?.length) emit('ontology', '登録した型の外部キーを照合', state.linkTypes.map(link => ({
     ...link, ...ontologyLink(state, view, link).stats,
   })));
+  for (const definition of state.interfaces ?? []) {
+    const { invalid, total } = interfaceResult(state, view, definition, { limit:0 });
+    emit('ontology', 'Interfaceの実装と索引を検証', { apiName:definition.apiName, invalid, total, sourceTrace:definition.trace });
+  }
 }
 
 function anaesthetistOptions(state, session) {
-  if (!session || session.day < state.clock || session.day > state.clock + 84) return [];
+  if (!session || session.anaesthetist_required === false || session.day < state.clock || session.day > state.clock + 84) return [];
   if (state.theatreTasks?.some(task => task.session === session.id && task.assignment?.status === 'pending')) return [];
   const reserved = reservedAnaesthetists(session, state.raw.sessions);
-  return (state.raw.anaesthetists ?? demoAnaesthetists()).filter(member => member.available && !reserved.has(member.id));
+  return (state.raw.anaesthetists ?? []).filter(member => member.available && !reserved.has(member.id));
 }
 
-function sync(state, emit) {
+function sync(state, emit, role, traceId) {
   const prior = state.feed?.clock;
   state.feed = { clock: state.clock, raw: structuredClone(state.raw) };
   emit('connection', 'ソーススナップショット取込', { before: prior ?? null, after: state.feed.clock });
@@ -201,12 +209,18 @@ function sync(state, emit) {
     emit('writeback', '手術台帳から振替の反映を照合', { id:offer.id, session:offer.session, before:'applied', after:'confirmed', sourceTrace:offer.lastTrace });
   }
   const view = build(state);
-  for (const task of (state.theatreTasks ?? []).filter(row => row.assignment?.status === 'pending')) {
+  for (const task of (state.theatreTasks ?? []).filter(row => row.assignment?.status === 'pending' ||
+    row.status === 'resolved' && row.assignment?.status === 'unavailable')) {
     const { id, status, trace } = task.assignment;
     const coverage = view.sessions.find(row => row.id === task.session)?.anaesthesia;
-    task.assignment.status = coverage?.covered && coverage.assigned.includes(id) ? 'confirmed' : 'unavailable';
+    const confirmed = coverage?.covered && coverage.assigned.includes(id);
+    task.assignment.status = confirmed ? 'confirmed' : 'unavailable';
+    task.status = confirmed ? 'resolved' : 'open';
+    task.lastTrace = traceId;
+    const operation = confirmed ? 'confirmAssignment' : 'retryAssignment';
+    task.history.push({ role, operation, date:dateAt(state.clock), comment:confirmed ? '手術台帳で配置を確認' : '勤務を再確認して配置し直してください', trace:traceId });
     emit('writeback', '再取込で麻酔担当の配置を照合', { id:task.id, session:task.session, anaesthetist:id, before:status,
-      after:task.assignment.status, sourceTrace:trace });
+      after:task.assignment.status, taskStatus:task.status, sourceTrace:trace });
   }
   emit('pipeline', '行の選択・ID照合・評価期限と勤務の照合', {
     input: state.feed.raw.epr.length, staffLeave:state.feed.raw.staffLeave?.length ?? 0,
@@ -223,6 +237,12 @@ function scenario(state, command, emit) {
   state.scenarios ??= {};
   const key = type + '/' + (id ?? '');
   const active = Object.hasOwn(state.scenarios, key);
+  if (type === 'anaesthesiaRoster') {
+    requireRule(!state.raw.anaesthetists?.length, '麻酔担当のロスターは登録済みです');
+    state.raw.anaesthetists = demoAnaesthetists();
+    emit('legacy', '合成の麻酔ロスターを登録', { before:0, after:state.raw.anaesthetists.length });
+    return;
+  }
   if (type === 'leave') {
     const { date, start, end, status } = command;
     requireRule(state.raw.staff.some(member => member.id === id), 'スタッフを指定してください', 404);
@@ -305,7 +325,7 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
   const session = view.sessions.find(s => s.id === command.session || s.id === id);
   switch (kind) {
     case 'run':
-      return sync(state, emit);
+      return sync(state, emit, role, traceId);
     case 'design': {
       const { key, value } = command;
       const label = ['patientLabel', 'pathwayLabel'].includes(key);
@@ -353,7 +373,7 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
             emit('function', 'Automate · 未レビューの通知', { session: session.id, week, scheduled: dateAt(due) });
           }
         }
-        return sync(state, emit);
+        return sync(state, emit, role, traceId);
       }
       emit('connection', '定期取込が停止中', { status: 'delayed', lastFeed: state.feed?.clock });
       break;
@@ -489,6 +509,7 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
       emit('permission', '手術枠の課題の担当を確認', { id, role, assignee:task.assignee, allowed:assigned });
       requireRule(assigned, '課題の担当または運用管理者に操作を依頼してください', 403);
       const { operation, comment } = command;
+      const assigning = operation === 'resolve' && task.type === 'anaesthetist';
       requireRule(['comment', 'resolve', 'dismiss', 'followup'].includes(operation), '課題に行う操作を選択してください', 400);
       requireRule(typeof comment === 'string' && comment.length <= 500 && comment.trim(), '対応内容を500文字以内で入力してください', 400);
       if (operation === 'resolve' && task.type === 'cases') {
@@ -497,12 +518,11 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
         task.booking = booking.id;
         emit('writeback', '追加した症例を予約台帳で確認', { id:booking.id, pathway:booking.pathway, session:task.session, sourceTrace:booking.trace });
       }
-      if (operation === 'resolve' && task.type === 'anaesthetist') {
+      if (assigning) {
         const source = state.raw.sessions.find(row => row.id === task.session);
         const member = anaesthetistOptions(state, source).find(row => row.id === command.anaesthetist);
         requireRule(member, '勤務可能で他の枠に入っていない麻酔担当を選択してください');
         const before = { required:source.anaesthetist_required ?? null, assigned:source.anaesthetist_ids ?? [] };
-        state.raw.anaesthetists ??= demoAnaesthetists();
         source.anaesthetist_required = true;
         source.anaesthetist_ids = [member.id];
         task.assignment = { id:member.id, status:'pending', trace:traceId };
@@ -517,7 +537,7 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
         output.result = { task:followup.id };
       }
       const sourceTrace = task.lastTrace;
-      task.status = { comment:'open', resolve:'resolved', dismiss:'dismissed', followup:'handedOff' }[operation];
+      task.status = assigning ? 'assignmentPending' : { comment:'open', resolve:'resolved', dismiss:'dismissed', followup:'handedOff' }[operation];
       task.lastTrace = traceId;
       task.history.push({ role, operation, date:dateAt(state.clock), comment:comment.trim(), trace:traceId });
       emit('operations', 'Theatre Actions · 手術枠の課題を更新',
@@ -662,12 +682,13 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
     case 'workshopDraft': {
       const { name, source, filter, layout, detail, metric, action } = command.config ?? {};
       const custom = state.objectTypes?.some(type => source === 'type:' + type.apiName);
+      const shared = state.interfaces?.some(definition => source === 'interface:' + definition.apiName);
       const filters = source === 'pathways' ? ['all', 'waiting', 'deferred', 'booked', 'completed', 'removed'] :
         source === 'sessions' ? ['upcoming', 'all'] : ['all'];
       const attached = state.actionTypes?.find(definition => definition.id === action);
       const sameSource = attached && source === (attached.source === 'pathways' ? 'pathways' : 'type:' + attached.source);
       requireRule(typeof name === 'string' && name.trim() && name.trim().length <= 60, 'モジュール名は1〜60文字です', 400);
-      requireRule((custom || ['pathways', 'sessions'].includes(source)) && filters.includes(filter) && ['split','stack'].includes(layout) &&
+      requireRule((custom || shared || ['pathways', 'sessions'].includes(source)) && filters.includes(filter) && ['split','stack'].includes(layout) &&
         typeof detail === 'boolean' && typeof metric === 'boolean' && (action === 'none' || detail && (sameSource || action === 'review' && source === 'pathways')),
       'Object Set・ウィジェット・Actionの組み合わせを確認してください', 400);
       state.workshopModules ??= [];
@@ -720,7 +741,8 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
       requireRule(typeof apiName === 'string' && /^[A-Z][A-Za-z0-9]{0,99}$/.test(apiName) &&
         typeof label === 'string' && label.trim() && label.length <= 100, '表示名と英数字のAPI名を入力してください。API名は大文字で始めます', 400);
       state.objectTypes ??= [];
-      requireRule(!builtInTypes.includes(apiName) && !state.objectTypes.some(type => type.apiName === apiName), '同じAPI名のObject Typeがあります');
+      requireRule(!builtInTypes.includes(apiName) && !state.objectTypes.some(type => type.apiName === apiName) &&
+        !state.interfaces?.some(type => type.apiName === apiName), '同じAPI名の型があります');
       requireRule(typeof source === 'string' && Object.hasOwn(ontologySources, source), '取込済みのデータセットを選択してください', 400);
       const rows = ontologyRows(state, view, source);
       const columns = ontologyColumns(rows);
@@ -735,6 +757,41 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
       state.objectTypes.push(definition);
       output.result = { apiName, objects:index.size };
       emit('ontology', 'Object Typeを登録', { ...definition, objects:index.size });
+      return view;
+    }
+    case 'createInterface': {
+      const { apiName, label, properties } = command;
+      requireRule(typeof apiName === 'string' && /^[A-Z][A-Za-z0-9]{0,99}$/.test(apiName) &&
+        typeof label === 'string' && label.trim() && label.length <= 100 && interfaceShape(properties),
+      '表示名、API名、型を指定した重複のない共通プロパティを入力してください', 400);
+      state.interfaces ??= [];
+      requireRule(!builtInTypes.includes(apiName) && !state.objectTypes?.some(type => type.apiName === apiName) &&
+        !state.interfaces.some(type => type.apiName === apiName), '同じAPI名の型があります');
+      const definition = { apiName, label:label.trim(), properties:properties.map(({apiName, type, required}) => ({apiName, type, required})),
+        implementations:[], trace:traceId };
+      state.interfaces.push(definition);
+      output.result = { apiName };
+      emit('ontology', 'Interfaceを登録', definition);
+      return view;
+    }
+    case 'mapInterface': {
+      const { apiName, objectType } = command;
+      const definition = state.interfaces?.find(item => item.apiName === apiName);
+      const type = state.objectTypes?.find(item => item.apiName === objectType);
+      requireRule(definition && type, 'Interfaceと登録したObject Typeを選択してください', 404);
+      requireRule(command.base !== undefined && definition.trace === command.base, '編集中にInterfaceが更新されました。設定を開き直してください');
+      const { missing, duplicates } = ontologyIndex(ontologyRows(state, view, type.source), type.key);
+      requireRule(!missing && !duplicates, `実装する型の主キーを一意にできません（欠損 ${missing}件、重複 ${duplicates}件）`);
+      const mapping = interfaceMapping(state, view, definition, type, command.mapping);
+      requireRule(mapping, '必須プロパティには互換性のある型の列を割り当ててください', 400);
+      const position = definition.implementations.findIndex(item => item.objectType === objectType);
+      const before = definition.implementations[position];
+      const after = { objectType, mapping };
+      if (before) definition.implementations[position] = after;
+      else definition.implementations.push(after);
+      emit('ontology', 'Object TypeのInterfaceマッピングを保存', { apiName, before:before ?? null, after, sourceTrace:definition.trace });
+      definition.trace = traceId;
+      output.result = { apiName, objectType };
       return view;
     }
     case 'createLinkType':
@@ -786,6 +843,7 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
       state.objectTypes = snapshot.objectTypes ?? [];
       state.linkTypes = snapshot.linkTypes ?? [];
       state.actionTypes = snapshot.actionTypes ?? [];
+      state.interfaces = snapshot.interfaces ?? [];
       state.workshopModules = snapshot.workshopModules ?? [];
       emit('governance', '実験スナップショットを復元', { name: id });
       break;
@@ -793,7 +851,7 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
     case 'reset':
       Object.assign(state, seededState(state.seed, state.size));
       emit('world', '同じシードと規模で実験を初期化', { seed: state.seed, size: state.size });
-      return sync(state, emit);
+      return sync(state, emit, role, traceId);
   }
   const updated = build(state);
   if (kind === 'design') {
@@ -919,7 +977,7 @@ export class Lab {
       stages: Object.fromEntries(Object.keys(sources).map(table => [table, { ...sources[table], rows: state.raw[table]?.length ?? 0 }])),
       availableRoles: { ...grants, review: Object.keys(roleLabels).filter(role => canReview(role, state.design)) },
       sets: state.sets, reminders: state.reminders, objectTypes:state.objectTypes ?? [], linkTypes:state.linkTypes ?? [], ontologySources,
-      actionTypes:state.actionTypes ?? [], workshopModules:state.workshopModules ?? [], layers };
+      actionTypes:state.actionTypes ?? [], workshopModules:state.workshopModules ?? [], interfaces:state.interfaces ?? [], layers };
   }
 
   objectTypeColumns(source) {
@@ -950,6 +1008,18 @@ export class Lab {
     const matches = [...index].filter(([, row]) => !term || definition.properties.some(key =>
       String(row[key] ?? '').toLowerCase().includes(term)));
     return { total:matches.length, rows:matches.slice(offset, offset + limit).map(([key, row]) => ontologyObject(definition, key, row)) };
+  }
+
+  sharedObjects(apiName, id, query) {
+    const definition = this.state.interfaces?.find(item => item.apiName === apiName);
+    if (!definition) return { status:404, error:'Interfaceが見つかりません' };
+    const limit = Math.min(100, Math.max(1, Math.floor(Number(query.get('limit')) || 25)));
+    const offset = Math.min(1_000_000, Math.max(0, Math.floor(Number(query.get('offset')) || 0)));
+    const result = interfaceResult(this.state, this.view, definition, id === null ?
+      { q:(query.get('q') ?? '').slice(0,70), offset, limit } : { onlyId:id, limit:1 });
+    if (result.invalid.length) return { status:409, error:'Interfaceを照合できない型があります · ' + result.invalid.join(' / ') };
+    if (id !== null) return result.rows[0] ?? { status:404, error:'Objectが見つかりません' };
+    return { total:result.total, rows:result.rows };
   }
 
   page(kind, query) {
@@ -1026,10 +1096,11 @@ export class Lab {
       if (!task) return null;
       const bookings = task.type !== 'cases' ? [] : addedBookings(this.state, task);
       const linked = task.booking && this.state.bookings.find(row => row.id === task.booking);
+      const source = this.state.raw.sessions.find(row => row.id === task.session);
       const anaesthetists = task.type === 'anaesthetist' && task.status === 'open' ?
-        anaesthetistOptions(this.state, this.state.raw.sessions.find(row => row.id === task.session)) : [];
+        anaesthetistOptions(this.state, source) : [];
       return { ...task, bookedPathway:linked?.pathway, bookings:bookings.map(({ id, pathway }) => ({ id, pathway })),
-        anaesthetists:anaesthetists.map(row => row.id) };
+        allowAnaesthetist:source?.anaesthetist_required !== false, anaesthetists:anaesthetists.map(row => row.id) };
     }
     if (kind === 'offer') {
       const offer = this.state.offers?.find(row => row.id === id);

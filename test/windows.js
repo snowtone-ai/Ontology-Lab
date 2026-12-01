@@ -103,6 +103,10 @@ try {
   await mobile.goto(origin + '/#operations/diary');
   await mobile.getByRole('table', { name:'午前・午後別の7日間の手術枠' }).waitFor();
   assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'diary overflows the mobile body');
+  await mobile.goto(origin + '/#world');
+  await mobile.getByRole('button', { name:/手術室・勤務担当/ }).click();
+  await mobile.getByRole('heading', { name:'手術室・勤務担当の判断' }).waitFor();
+  assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'world overflows the mobile body');
   await stop();
   measurements.restartMs = await start();
   await page.goto(origin + '/#operations/pathways/' + candidate);
@@ -113,6 +117,20 @@ try {
   measurements.importP95Ms = await p95('import', 15, () => client.action('fde', { kind:'run' }));
   measurements.comparison84DaysMs = await duration(() => client.read('compare', { days:84 }));
   const comparison = await client.read('compare', { days:14 });
+  await client.action('fde', { kind:'createObjectType', apiName:'PathwayHistory', label:'経路履歴', source:'epr',
+    key:'row', title:'id', properties:['row','id'] });
+  await client.action('fde', { kind:'createObjectType', apiName:'CurrentPathway', label:'現行経路', source:'canonicalPathways',
+    key:'sourceId', title:'id', properties:['sourceId','id'] });
+  await client.action('fde', { kind:'createLinkType', source:'PathwayHistory', target:'CurrentPathway', foreignKey:'id',
+    forward:{ apiName:'currentPathway', label:'現行経路' }, reverse:{ apiName:'pathwayHistory', label:'経路履歴' } });
+  const shared = await client.action('fde', { kind:'createInterface', apiName:'SharedPathway', label:'経路の共通項目',
+    properties:[{ apiName:'reference', type:'string', required:true }] });
+  const mapped = await client.action('fde', { kind:'mapInterface', apiName:'SharedPathway', base:shared.trace,
+    objectType:'PathwayHistory', mapping:{ reference:'id' } });
+  await client.action('fde', { kind:'mapInterface', apiName:'SharedPathway', base:mapped.trace,
+    objectType:'CurrentPathway', mapping:{ reference:'sourceId' } });
+  measurements.configuredImportP95Ms = await p95('configuredImport', 15, () => client.action('fde', { kind:'run' }));
+  assert.equal((await client.read('interface-objects/SharedPathway', { q:'RTT-00007' })).total, 3);
   const result = { platform:process.platform, node:process.version, browser:browser.version(), counts:summary.counts,
     kpis:summary.kpis, measurements, timingSamples, comparison, restartedBooking:candidate };
   await writeFile(resolve(directory, 'result.json'), JSON.stringify(result, null, 2));

@@ -108,6 +108,10 @@ server.on('request', async (request, response) => {
         const result = lab.customObjects(decodeURIComponent(value ?? ''), objectKey === undefined ? null : decodeURIComponent(objectKey), url.searchParams);
         return send(response, result, result.status ?? 200);
       }
+      if (route === 'interface-objects') {
+        const result = lab.sharedObjects(decodeURIComponent(value ?? ''), objectKey === undefined ? null : decodeURIComponent(objectKey), url.searchParams);
+        return send(response, result, result.status ?? 200);
+      }
       if (route === 'booking-options') return send(response, lab.bookingOptions(decodeURIComponent(value ?? '')));
       if (['session', 'pathway', 'trace', 'request', 'offer', 'theatre-task'].includes(route)) {
         const result = lab.detail(route, decodeURIComponent(value ?? ''));

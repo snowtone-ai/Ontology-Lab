@@ -273,6 +273,8 @@ test('theatre tasks enforce assignment, hand off atomically and resolve against 
     assert.equal(lab.detail('theatre-task', manual).status, 'dismissed');
     const absence = { kind:'scenario', scenario:'anaesthetistAbsence', id:'AN-1' };
     assert.deepEqual(lab.detail('session', session).anaesthesia, { required:true, assigned:['AN-1'], covered:true });
+    mutate(lab, 'manager', { ...request, id:'L-006', type:'anaesthetist' }, 409);
+    assert.equal(lab.detail('session', 'L-006').anaesthesia.required, false);
     mutate(lab, 'fde', absence);
     assert.equal(lab.detail('session', session).availability, true);
     mutate(lab, 'fde', { kind:'run' });
@@ -288,11 +290,14 @@ test('theatre tasks enforce assignment, hand off atomically and resolve against 
     const assigned = mutate(lab, 'clinician', allocate);
     assert.deepEqual(lab.detail('session', session).anaesthesia.assigned, ['AN-1']);
     assert.equal(lab.detail('theatre-task', placement).assignment.status, 'pending');
+    assert.equal(lab.detail('theatre-task', placement).status, 'assignmentPending');
+    mutate(lab, 'clinician', allocate, 409);
     const second = mutate(lab, 'manager', { ...request, type:'anaesthetist' }).result.task;
     mutate(lab, 'clinician', { ...allocate, id:second }, 409);
     const imported = mutate(lab, 'fde', { kind:'run' });
     assert.ok(lab.detail('trace', imported.trace).related.includes(assigned.trace));
     assert.equal(lab.detail('theatre-task', placement).assignment.status, 'confirmed');
+    assert.equal(lab.detail('theatre-task', placement).status, 'resolved');
     assert.deepEqual(lab.detail('session', session).anaesthesia, { required:true, assigned:['AN-4'], covered:true });
     assert.equal(lab.detail('session', session).availability, true);
     mutate(lab, 'fde', { ...absence, enabled:false });
@@ -300,7 +305,12 @@ test('theatre tasks enforce assignment, hand off atomically and resolve against 
     mutate(lab, 'fde', absence);
     mutate(lab, 'fde', { kind:'run' });
     assert.equal(lab.detail('theatre-task', second).assignment.status, 'unavailable');
+    assert.equal(lab.detail('theatre-task', second).status, 'open');
     assert.equal(lab.detail('session', session).availability, false);
+    mutate(lab, 'clinician', { ...allocate, id:second });
+    mutate(lab, 'fde', { kind:'run' });
+    assert.equal(lab.detail('theatre-task', second).status, 'resolved');
+    assert.equal(lab.detail('session', session).availability, true);
     mutate(lab, 'fde', { kind:'restore', id:'Before tasks' });
     assert.deepEqual(lab.detail('session', session).tasks, []);
     assert.equal(lab.detail('session', session).availability, true);
@@ -364,8 +374,42 @@ test('builds object and link types from datasets and audits invalid and restored
     assert.equal(change.after.foreignKey, 'id');
     assert.deepEqual(navigate('PathwayHistory', old.id, 'currentPathway').objects, [{ type:'CanonicalCase', id:'RTT-00007', title:'RTT-00007' }]);
     assert.deepEqual(navigate('CanonicalCase', 'RTT-00007', 'sourceHistory').objects.map(ref => ref.id), ['RTT-00007', 'RTT-00007-OLD']);
+    const shared = { kind:'createInterface', apiName:'TrackedCase', label:'追跡できる経路', properties:[
+      { apiName:'reference', type:'string', required:true }, { apiName:'duration', type:'number', required:false },
+    ] };
+    mutate(lab, 'scheduler', shared, 403);
+    mutate(lab, 'fde', { ...shared, properties:[...shared.properties, shared.properties[0]] }, 400);
+    const created = mutate(lab, 'fde', shared);
+    mutate(lab, 'fde', { ...command, apiName:shared.apiName, key:'row' }, 409);
+    const mapping = { kind:'mapInterface', apiName:shared.apiName, base:created.trace,
+      objectType:'PathwayHistory', mapping:{ reference:'id', duration:'minutes' } };
+    mutate(lab, 'observer', mapping, 403);
+    mutate(lab, 'fde', { ...mapping, mapping:{ reference:'minutes' } }, 400);
+    mutate(lab, 'fde', { ...mapping, mapping:{ duration:'minutes' } }, 400);
+    const mapped = mutate(lab, 'fde', mapping);
+    const mapCurrent = { ...mapping, base:mapped.trace, objectType:'CanonicalCase', mapping:{ reference:'sourceId' } };
+    mutate(lab, 'fde', { kind:'design', key:'dedupe', value:false });
+    assert.match(mutate(lab, 'fde', mapCurrent, 409).error, /主キーを一意にできません/);
+    assert.equal(lab.summary().interfaces[0].implementations.length, 1);
+    mutate(lab, 'fde', { kind:'design', key:'dedupe', value:true });
+    const mappedCurrent = mutate(lab, 'fde', mapCurrent);
+    assert.match(mutate(lab, 'fde', { ...mapping, base:mapped.trace, mapping:{ reference:'priority' } }, 409).error, /設定を開き直して/);
+    assert.equal(lab.summary().interfaces[0].trace, mappedCurrent.trace);
+    const crossType = lab.sharedObjects(shared.apiName, null, new URLSearchParams({ q:'RTT-00007', limit:30 }));
+    assert.equal(crossType.total, 3);
+    assert.ok(crossType.rows.every(row => row.properties.reference === 'RTT-00007'));
+    assert.equal(new Set(crossType.rows.map(row => row.id)).size, 3);
+    assert.equal(lab.sharedObjects(shared.apiName, 'CanonicalCase/RTT-00007', query).properties.duration, null);
+    assert.ok(lab.sharedObjects(shared.apiName, 'PathwayHistory/RTT-00007-OLD', query).properties.duration > 0);
+    const workshop = { name:'経路の横断検索', source:'interface:TrackedCase', filter:'all',
+      layout:'split', detail:true, metric:true, action:'none' };
+    mutate(lab, 'fde', { kind:'workshopDraft', config:{ ...workshop, action:action.id } }, 400);
+    const sharedDraft = mutate(lab, 'fde', { kind:'workshopDraft', config:workshop }).result;
+    mutate(lab, 'fde', { kind:'workshopPublish', id:sharedDraft.id, baseDraft:sharedDraft.draftRevision });
     const invalidated = mutate(lab, 'fde', { kind:'design', key:'dedupe', value:false });
     assert.equal(lab.customObjects('CanonicalCase', null, query).status, 409);
+    assert.equal(lab.sharedObjects(shared.apiName, null, query).status, 409);
+    assert.ok(lab.detail('trace', invalidated.trace).events.find(event => event.title === 'Interfaceの実装と索引を検証').detail.invalid.includes('CanonicalCase'));
     const typeCheck = lab.detail('trace', invalidated.trace).events.find(event => event.title === '登録した型の主キーを再評価')
       .detail.find(type => type.apiName === 'CanonicalCase');
     assert.equal(typeCheck.duplicates, 39);
@@ -377,6 +421,8 @@ test('builds object and link types from datasets and audits invalid and restored
     assert.deepEqual(checks.map(check => check.linked), [4239]);
     assert.equal(navigate('PathwayHistory', old.id, 'currentPathway').valid, true);
     assert.equal(lab.customObjects('CanonicalCase', null, query).total, 1);
+    assert.equal(lab.sharedObjects(shared.apiName, null, query).total, 3);
+    assert.ok(lab.detail('trace', mapped.trace).events.some(event => event.detail.after?.mapping?.duration === 'minutes'));
     const notReady = lab.view.pathways.find(path => path.canonical && path.status === 'waiting' && !path.ready);
     mutate(lab, 'scheduler', confirm({ ...submit, id:notReady.sourceRow }), 409);
     mutate(lab, 'clinician', submit, 403);
@@ -418,6 +464,8 @@ test('builds object and link types from datasets and audits invalid and restored
     mutate(lab, 'fde', { kind:'restore', id:'Before types' });
     assert.deepEqual(lab.summary().linkTypes, []);
     assert.deepEqual(lab.summary().actionTypes, []);
+    assert.deepEqual(lab.summary().interfaces, []);
+    assert.equal(lab.sharedObjects(shared.apiName, null, query).status, 404);
     assert.equal(lab.customObjects('PathwayHistory', null, query).status, 404);
   } finally {
     lab.db.close();

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button, Checkbox, Dialog, DialogBody, DialogFooter, HTMLSelect, InputGroup, Tag } from '@blueprintjs/core';
 import { ObjectActions } from './action-types.jsx';
+import { interfaceColumns } from './interfaces.jsx';
 import { PathwayDetail } from './operations.jsx';
 import { DataTable, EvidenceButton, Json, Loading, PagedTable, pathwayColumns, statusLabels, useApi } from './ui.jsx';
 
@@ -55,7 +56,8 @@ function ModuleForm({ ctx, module, close }) {
   const [config, setConfig] = useState(module.draft);
   const [error, setError] = useState('');
   const sources = [{value:'pathways',label:'Pathway'}, {value:'sessions',label:'TheatreSession'},
-    ...ctx.summary.objectTypes.map(({apiName, label}) => ({value:'type:' + apiName,label}))];
+    ...ctx.summary.objectTypes.map(({apiName, label}) => ({value:'type:' + apiName,label})),
+    ...ctx.summary.interfaces.map(({apiName, label}) => ({value:'interface:' + apiName,label:label + ' · Interface'}))];
   const actions = [{value:'none',label:'なし'}];
   if (config.source === 'pathways') actions.push({value:'review',label:'臨床レビュー・予約依頼'});
   actions.push(...ctx.summary.actionTypes.filter(item => item.source === config.source.replace(/^type:/, ''))
@@ -101,11 +103,14 @@ function WorkshopModule({ ctx, config, workshop }) {
   const [selected, setSelected] = useState(null);
   const [q, setQuery] = useState('');
   const type = ctx.summary.objectTypes.find(type => config.source === 'type:' + type.apiName);
-  const route = type ? 'custom-objects/' + encodeURIComponent(type.apiName) : config.source;
-  const columns = type ? [['id','主キー'],['title','タイトル']] : config.source === 'pathways' ? pathwayColumns : sessionColumns;
+  const shared = ctx.summary.interfaces.find(item => config.source === 'interface:' + item.apiName);
+  const route = shared ? 'interface-objects/' + encodeURIComponent(shared.apiName) :
+    type ? 'custom-objects/' + encodeURIComponent(type.apiName) : config.source;
+  const columns = shared ? interfaceColumns(shared) :
+    type ? [['id','主キー'],['title','タイトル']] : config.source === 'pathways' ? pathwayColumns : sessionColumns;
   const query = { filter:config.filter, q };
   const metric = useApi(config.metric ? route + '?' + new URLSearchParams({ ...query, limit:1 }) : null, ctx.version);
-  const detail = useApi(config.detail && selected && (type ? route + '/' + encodeURIComponent(selected) :
+  const detail = useApi(config.detail && selected && (type || shared ? route + '/' + encodeURIComponent(selected) :
     config.source === 'sessions' ? 'session/' + encodeURIComponent(selected) : null), ctx.version);
   const canReview = Boolean(workshop && config.action === 'review' && ctx.summary.availableRoles.review.includes(ctx.role));
   const configured = workshop && !['review','none'].includes(config.action);
@@ -125,10 +130,10 @@ function WorkshopModule({ ctx, config, workshop }) {
         {config.source === 'pathways' ? <PathwayDetail id={selected} raw={false} canRequest={canReview} canChange={false} workshop={workshop} ctx={ctx} /> :
           !selected ? <p className="muted">一覧から Object を選択してください。</p> : row ? <>
             <h2>{row.title ?? row.id}</h2>
-            <Json value={type ? row.properties : { date:row.date, slot:row.slot, theatre:row.theatre, specialty:row.specialty,
+            <Json value={type || shared ? row.properties : { date:row.date, slot:row.slot, theatre:row.theatre, specialty:row.specialty,
               staff:row.staff, booked:row.booked, planned:row.planned, issues:row.issues }} />
-            <Button onClick={() => type ? ctx.navigate('platform','objects',`${config.source}:${selected}`) :
-              ctx.navigate('operations','sessions',selected)}>Object を開く</Button>
+            <Button onClick={() => shared ? ctx.navigate('platform','objects','type:' + row.objectType + ':' + row.objectId) :
+              type ? ctx.navigate('platform','objects',`${config.source}:${selected}`) : ctx.navigate('operations','sessions',selected)}>Object を開く</Button>
           </> : <Loading error={detail.error} />}
         {configured && <ObjectActions key={selected} id={type ? row?.id : selected} source={type?.apiName}
           ctx={ctx} workshop={workshop} actionId={config.action} />}
