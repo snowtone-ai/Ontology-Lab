@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 const role = (page, value) => page.getByLabel('視点（ロール）').selectOption(value);
 const success = page => expect(page.getByRole('status')).toContainText('操作を記録しました');
 
-test('reviews, writes a booking, and traces both refusal and completion across workspaces', async ({ page }) => {
+test('reviews, writes a booking, and traces both refusal and completion across workspaces', async ({ page }, testInfo) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name:'Inpatient Care Coordination' })).toBeVisible();
   const detail = page.getByRole('complementary', { name:'業務詳細' });
@@ -33,14 +33,20 @@ test('reviews, writes a booking, and traces both refusal and completion across w
   await page.reload();
   await expect(page.getByRole('complementary', { name:'業務詳細' }).getByText('L-001', { exact:true })).toBeVisible();
   const watching = await page.context().newPage();
-  await watching.goto('/#operations/sessions/L-001');
-  await expect(watching.getByRole('complementary', { name:'業務詳細' }).getByText('稼働可', { exact:true })).toBeVisible();
+  await watching.goto('/#operations/diary');
+  const diaryDetail = watching.getByRole('complementary', { name:'手術日程の詳細' });
+  const diary = watching.getByRole('table', { name:'午前・午後別の7日間の手術枠' });
+  await expect(diary.getByRole('columnheader')).toHaveCount(8);
+  await expect(diaryDetail.getByRole('button', { name:candidate, exact:true })).toBeVisible();
+  await expect(diaryDetail.getByText('完了', { exact:true })).toBeVisible();
+  await expect(diaryDetail.getByText('稼働可', { exact:true })).toBeVisible();
+  await watching.screenshot({ path:testInfo.outputPath('theatre-diary.png') });
   await page.goto('/#world');
   await role(page, 'fde');
   await page.getByRole('button', { name:'適用', exact:true }).click();
   await success(page);
   await page.getByRole('button', { name:'取込', exact:true }).click();
-  await expect(watching.getByRole('complementary', { name:'業務詳細' }).getByText('要対応', { exact:true })).toBeVisible();
+  await expect(diaryDetail.getByText('要対応', { exact:true })).toBeVisible();
   await expect(watching.getByLabel('業務指標')).not.toContainText('0件がリソース停止の影響下');
   await page.getByRole('button', { name:'Traceを開く', exact:true }).click();
   await expect(page.getByRole('heading', { name:'関連トレース' })).toBeVisible();
@@ -50,7 +56,16 @@ test('reviews, writes a booking, and traces both refusal and completion across w
   await page.getByRole('button', { name:'解除', exact:true }).click();
   await success(page);
   await page.getByRole('button', { name:'取込', exact:true }).click();
-  await expect(watching.getByRole('complementary', { name:'業務詳細' }).getByText('稼働可', { exact:true })).toBeVisible();
+  await expect(diaryDetail.getByText('稼働可', { exact:true })).toBeVisible();
+  await watching.getByRole('button', { name:'次の7日', exact:true }).click();
+  await expect(diary.getByRole('columnheader').nth(1)).toContainText('4/7');
+  await expect(diary.getByRole('button', { name:/^L-001 / })).toHaveCount(0);
+  await watching.getByRole('button', { name:'今日へ', exact:true }).click();
+  await watching.getByRole('combobox', { name:'担当医', exact:true }).selectOption('ST-1');
+  await expect(diary.getByRole('button', { name:/^L-001 / })).toBeVisible();
+  await expect(diary.getByRole('button', { name:/^L-002 / })).toHaveCount(0);
+  await diaryDetail.getByRole('button', { name:candidate, exact:true }).click();
+  await expect(watching.getByRole('complementary', { name:'業務詳細' }).getByText('L-001', { exact:true })).toBeVisible();
   await watching.close();
   await page.goto('/#operations/sessions');
   await page.getByRole('button', { name:'稼働状況', exact:true }).click();

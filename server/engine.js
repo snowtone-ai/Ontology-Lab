@@ -754,8 +754,14 @@ export class Lab {
     }
     if (kind === 'session') {
       const s = this.view.sessions.find(row => row.id === id);
-      return s && { ...s, canOffer:canOffer(this.state, s) && !s.offer, suggested:suggest(this.view.pathways, s, this.state),
-        reviews: this.state.review[id] ?? {}, bookings: this.state.bookings.filter(b => b.session === id),
+      if (!s) return null;
+      const bookings = this.state.bookings.filter(b => b.session === id);
+      const bookedCases = bookings.filter(row => row.status === 'booked').map(({ id, pathway, minutes }) => {
+        const path = this.view.pathways.find(row => row.sourceId === pathway && row.canonical);
+        return { id, pathway, objectId:path?.id, minutes, readiness:path?.readiness ?? '未照合' };
+      });
+      return { ...s, canOffer:canOffer(this.state, s) && !s.offer, suggested:suggest(this.view.pathways, s, this.state),
+        reviews: this.state.review[id] ?? {}, bookings, bookedCases,
         tasks: (this.state.theatreTasks ?? []).filter(row => row.session === id)
           .map(({ id, type, status }) => ({ id, type, status })),
         requests: this.state.requests.filter(r => r.session === id).map(r => this.requestView(r)) };
@@ -769,6 +775,17 @@ export class Lab {
 
   compare(days) {
     return compare(this.state, this.view, [14, 28, 42, 84].includes(days) ? days : 14);
+  }
+
+  diary({ week, site, staff, specialty }) {
+    const offset = Number.isInteger(week) && week >= 0 && week < 12 ? week * 7 : 0;
+    const start = this.state.clock + offset;
+    const dates = Array.from({ length:7 }, (_, index) => dateAt(start + index));
+    const sessions = this.view.sessions.filter(row => row.day >= start && row.day < start + dates.length &&
+      (!site || site === row.site) && (!staff || staff === row.staff) && (!specialty || specialty === row.specialty))
+      .map(({ id, date, slot, site, theatre, specialty, staff, minutes, planned, booked, availability, allocationStatus }) =>
+        ({ id, date, slot, site, theatre, specialty, staff, minutes, planned, booked, availability, allocationStatus }));
+    return { dates, sessions };
   }
 
   capacity({ days, site, staff }) {

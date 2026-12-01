@@ -38,6 +38,16 @@ test('review and booking are transactional, shared across views, and survive reo
     lab.db.close();
     lab = new Lab(db);
     assert.equal(lab.detail('pathway', id).status, 'booked');
+    const diary = lab.diary({ week:0, site:'Riverside', specialty:'Orthopaedics', staff:session.staff });
+    assert.equal(diary.dates.length, 7);
+    assert.ok(diary.sessions.every(row => row.staff === session.staff && diary.dates.includes(row.date)));
+    assert.equal(diary.sessions.find(row => row.id === session.id).booked, 1);
+    const preop = lab.detail('pathway', id).preopRow;
+    mutate(lab, 'fde', { kind:'edit', table:'preop', id:preop, value:false });
+    assert.equal(lab.detail('session', session.id).bookedCases[0].readiness, '完了');
+    mutate(lab, 'fde', { kind:'run' });
+    assert.equal(lab.detail('session', session.id).bookedCases[0].readiness, '未完了');
+    mutate(lab, 'fde', { kind:'edit', table:'preop', id:preop, value:true });
     const roster = lab.detail('session', 'L-001').staff;
     const absence = mutate(lab, 'fde', { kind: 'scenario', scenario: 'absence', id: roster });
     assert.equal(lab.detail('session', 'L-001').availability, true);

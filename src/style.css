@@ -167,6 +167,17 @@ hr { border: 0; border-bottom: 1px solid var(--line); margin: 18px 0; }
 .capacity-map button { width: 100%; border: 1px solid #c0d4d1; padding: 6px 3px; color: var(--ink); cursor: pointer;
   border-radius: 3px; background: color-mix(in srgb, #61b7a4 var(--cell-fill), #f3faf8); }
 .capacity-map button[aria-pressed="true"] { outline: 2px solid var(--teal); outline-offset: -2px; }
+.diary { table-layout: fixed; min-width: 690px; }
+.diary th:first-child { width: 52px; }
+.diary th, .diary td { border-right: 1px solid var(--line); vertical-align: top; }
+.diary th:last-child, .diary td:last-child { border-right: 0; }
+.diary td { padding: 4px; }
+.diary-session { display: grid; gap: 3px; text-align: left; width: 100%; margin-bottom: 5px; padding: 6px; cursor: pointer;
+  background: #f1f7f7; color: var(--ink); border: 1px solid #d5e3e6; border-radius: 4px; font-size: 10px; }
+.diary-session:last-child { margin-bottom: 0; }
+.diary-session:hover { background: #e7f4ef; }
+.diary-session[aria-pressed="true"] { background: #e0f3ed; border-color: #318872; }
+.diary-session .detail-issue { margin: 0; font-size: inherit; }
 .experiment-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); padding: 9px 0; }
 .trace-id { display: block; margin-top: 3px; }
 .trace-canvas { overflow-x: auto; padding: 15px 10px; background: radial-gradient(#bfced4 1px, #edf4f6 1px); background-size: 14px 14px; border-block: 1px solid var(--line); }

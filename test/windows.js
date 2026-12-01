@@ -99,6 +99,9 @@ try {
   await mobile.getByRole('button', { name:'臨床レビュー', exact:true }).waitFor();
   assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'mobile body overflows');
   await mobile.screenshot({ path:resolve(directory, 'compact.png'), fullPage:true });
+  await mobile.goto(origin + '/#operations/diary');
+  await mobile.getByRole('table', { name:'午前・午後別の7日間の手術枠' }).waitFor();
+  assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'diary overflows the mobile body');
   await stop();
   measurements.restartMs = await start();
   await page.goto(origin + '/#operations/pathways/' + candidate);

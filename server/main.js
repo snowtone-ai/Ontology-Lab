@@ -84,6 +84,9 @@ server.on('request', async (request, response) => {
       if (route === 'capacity') return send(response, lab.capacity({
         days:Number(url.searchParams.get('days')), site:url.searchParams.get('site'), staff:url.searchParams.get('staff'),
       }));
+      if (route === 'diary') return send(response, lab.diary({
+        week:Number(url.searchParams.get('week')), site:url.searchParams.get('site'), staff:url.searchParams.get('staff'), specialty:url.searchParams.get('specialty'),
+      }));
       if (route === 'export') {
         const table = url.searchParams.get('table');
         const csv = lab.exportSource(table);

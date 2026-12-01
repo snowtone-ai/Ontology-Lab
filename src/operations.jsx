@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Button, Callout, Dialog, DialogBody, DialogFooter, HTMLSelect, Icon, InputGroup, Tag, TextArea } from '@blueprintjs/core';
 import { bookingRequestReasons } from '../server/data.js';
+import { TheatreDiary } from './diary.jsx';
 import { OfferControls, OfferDetail, TaskControls, TaskDetail, TaskStatus, offerColumns } from './theatre.jsx';
 import { DataTable, EvidenceButton, Heading, Json, Kpis, Loading, PagedTable, Status, Subnav, pathwayColumns, useApi } from './ui.jsx';
 
 const subnav = [
-  ['sessions', '手術セッション'], ['overview', '稼働状況'], ['pathways', '待機リスト'], ['poa', 'Pre-op'],
+  ['sessions', '手術セッション'], ['overview', '稼働状況'], ['diary', 'Diary'], ['pathways', '待機リスト'], ['poa', 'Pre-op'],
   ['alerts', 'Elective Alerts'], ['requests', 'Scheduling Requests'],
   ['theatreActions', 'Theatre Actions'], ['offers', 'Available Sessions'], ['writeback', 'Change Log'], ['bookings', '予約台帳'],
 ];
@@ -294,7 +295,8 @@ export function Operations({ ctx }) {
     </Heading>
     <Kpis summary={ctx.summary} />
     <Subnav tabs={subnav} current={modeTab} change={switchTab} label="Inpatients CCS モジュール" />
-    {modeTab === 'overview' ? <TheatreOverview ctx={ctx} staffList={staffList} /> : <section className="split ops-split">
+    {modeTab === 'overview' ? <TheatreOverview ctx={ctx} staffList={staffList} /> :
+      modeTab === 'diary' ? <TheatreDiary ctx={ctx} staffList={staffList} /> : <section className="split ops-split">
       <div className="panel overview-list">
         <div className="panel-header">
           <div><h2>{subnav.find(([key]) => key === modeTab)[1]}</h2>
