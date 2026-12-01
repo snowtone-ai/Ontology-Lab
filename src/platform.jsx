@@ -3,7 +3,7 @@ import { Button, Callout, HTMLSelect, Icon, InputGroup, Tag } from '@blueprintjs
 import { Comparison } from './discovery.jsx';
 import { evidence, products } from './evidence.js';
 import { PathwayDetail } from './operations.jsx';
-import { RegisteredObjects, RegisteredTypes } from './ontology.jsx';
+import { RegisteredLinks, RegisteredObjects, RegisteredTypes } from './ontology.jsx';
 import { DataTable, EvidenceButton, Heading, Json, Loading, PagedTable, pathwayColumns, useApi } from './ui.jsx';
 
 const settings = {
@@ -129,12 +129,14 @@ function Ontology({ ctx }) {
     <div className="setting-grid"><Setting name="linkReadiness" ctx={ctx} /><Setting name="allowSchedulerReview" ctx={ctx} /></div>
     <p className="muted small">OperationalRecordはIDと状態を共有する参照用インターフェースです。型と認可の変更を、Object Explorerと予約ポリシーで検査できます。</p>
     <RegisteredTypes ctx={ctx} />
+    <RegisteredLinks ctx={ctx} />
   </section>;
 }
 
 function Objects({ ctx }) {
+  const customTarget = ctx.target?.match(/^type:([^:]+)(?::(.*))?$/);
   const [filter, setFilter] = useState('all');
-  const [type, setType] = useState(ctx.target?.startsWith('type:') ? ctx.target : 'pathways');
+  const [type, setType] = useState(customTarget ? 'type:' + customTarget[1] : 'pathways');
   const [q, setQ] = useState('');
   const [name, setName] = useState('');
   const [id, setId] = useState(ctx.target);
@@ -150,7 +152,7 @@ function Objects({ ctx }) {
   return <div className="stack"><section className="panel">
     <div className="panel-header"><h2>Object Sets</h2><HTMLSelect aria-label="Object Type" value={type} options={options}
       onChange={e => { setType(e.target.value);setId(null);setQ(''); }} /></div>
-    {registered ? <RegisteredObjects key={type} definition={registered} ctx={ctx} /> : !builtIn ? <p className="detail muted">Object Typeが見つかりません。</p> : <>
+    {registered ? <RegisteredObjects key={type} definition={registered} ctx={ctx} initialId={type === 'type:' + customTarget?.[1] ? customTarget[2] : null} /> : !builtIn ? <p className="detail muted">Object Typeが見つかりません。</p> : <>
     <div className="filters"><InputGroup aria-label="Objectを検索" type="search" leftIcon="search" placeholder="Objectを検索" value={q} onChange={e => setQ(e.target.value)} />
       {type === 'pathways' && <HTMLSelect aria-label="Object Set条件" value={filter} options={['all','waiting','booked','deferred','completed','removed']} onChange={e => setFilter(e.target.value)} />}</div>
     <PagedTable key={type} route={type} query={{ q, ...(type === 'pathways' ? { filter } : {}) }} version={ctx.version} columns={columns}

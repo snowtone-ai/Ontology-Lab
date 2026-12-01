@@ -248,7 +248,7 @@ test('assigns a theatre task, hands it off, and resolves it against a booked cas
   await expect(page.getByRole('heading', { name:'関連トレース' })).toBeVisible();
 });
 
-test('rejects a duplicate dataset key, registers an object type and opens the exact source row', async ({ page }, testInfo) => {
+test('rejects a duplicate key, registers object types and follows a foreign-key link in both directions', async ({ page }, testInfo) => {
   await page.goto('/#platform/ontology');
   const add = page.getByRole('button', { name:'Object Typeを作成', exact:true });
   await expect(add).toBeDisabled();
@@ -265,11 +265,43 @@ test('rejects a duplicate dataset key, registers an object type and opens the ex
   await dialog.getByLabel('主キー').selectOption('row');
   await dialog.getByRole('button', { name:'検証して登録' }).click();
   await expect(dialog).toBeHidden();
+  await add.click();
+  await dialog.getByLabel('表示名', { exact:true }).fill('現在の経路');
+  await dialog.getByLabel('API名', { exact:true }).fill('CurrentPathway');
+  await dialog.getByLabel('主キー').selectOption('sourceId');
+  await dialog.getByLabel('タイトルキー').selectOption('id');
+  await dialog.getByRole('button', { name:'検証して登録' }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole('button', { name:'Link Typeを作成', exact:true }).click();
+  const link = page.getByRole('dialog', { name:'Link Typeを作成' });
+  await link.getByLabel('外部キー側の型').selectOption('PathwayHistory');
+  await link.getByLabel('主キー側の型').selectOption('CurrentPathway');
+  await link.getByLabel('外部キー', { exact:true }).selectOption('priority');
+  await expect(link.getByLabel('外部キー', { exact:true }).locator('option[value="minutes"]')).toHaveCount(0);
+  await link.getByLabel('順方向の表示名').fill('現在の経路');
+  await link.getByLabel('順方向のAPI名').fill('currentPathway');
+  await link.getByLabel('逆方向の表示名').fill('履歴行');
+  await link.getByLabel('逆方向のAPI名').fill('sourceHistory');
+  await link.getByRole('button', { name:'検証して登録' }).click();
+  await expect(link).toBeHidden();
+  await expect(page.getByText('現在の経路の検証結果 · 照合 0件 · 未照合 4,239件', { exact:true })).toBeVisible();
+  await page.getByRole('button', { name:'現在の経路のLink Typeを編集' }).click();
+  const editLink = page.getByRole('dialog', { name:'Link Typeを編集' });
+  await editLink.getByLabel('外部キー', { exact:true }).selectOption('id');
+  await editLink.getByRole('button', { name:'検証して更新' }).click();
+  await expect(editLink).toBeHidden();
+  await expect(page.getByText('現在の経路の検証結果 · 照合 4,239件 · 未照合 0件', { exact:true })).toBeVisible();
   await page.reload();
   await page.getByRole('button', { name:'経路履歴をObject Explorerで開く', exact:true }).click();
   await page.getByRole('searchbox', { name:'Objectを検索' }).fill('RTT-00007-OLD');
   await page.getByRole('button', { name:'主キー RTT-00007-OLD', exact:true }).click();
   await expect(page.getByRole('heading', { name:'RTT-00007', exact:true })).toBeVisible();
+  await page.getByRole('button', { name:'RTT-00007', exact:true }).click();
+  await expect(page.getByText('CurrentPathway · RTT-00007')).toBeVisible();
+  await expect(page.getByText('履歴行（2件）', { exact:true })).toBeVisible();
+  await page.screenshot({ path:testInfo.outputPath('reverse-link.png'), fullPage:true });
+  await page.getByRole('button', { name:'RTT-00007 · RTT-00007-OLD', exact:true }).click();
+  await expect(page.getByText('PathwayHistory · RTT-00007-OLD')).toBeVisible();
   await page.screenshot({ path:testInfo.outputPath('dataset-object.png') });
   await page.getByRole('button', { name:'元データを開く' }).click();
   const source = page.getByRole('complementary').filter({ has:page.getByRole('heading', { name:'元レコード' }) });

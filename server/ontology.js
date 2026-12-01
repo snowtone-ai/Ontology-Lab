@@ -54,3 +54,33 @@ export function ontologyObject(definition, id, row) {
     properties:Object.fromEntries(definition.properties.map(key => [key, row[key] ?? null])),
   };
 }
+
+export function ontologyLink(state, view, definition, selected) {
+  const source = state.objectTypes.find(type => type.apiName === definition.source);
+  const target = state.objectTypes.find(type => type.apiName === definition.target);
+  const from = ontologyIndex(ontologyRows(state, view, source.source), source.key);
+  const to = ontologyIndex(ontologyRows(state, view, target.source), target.key);
+  const valid = !from.missing && !from.duplicates && !to.missing && !to.duplicates;
+  const stats = { sourceRows:from.index.size + from.missing + from.duplicates, linked:0, unmatched:0, valid };
+  const outgoing = [];
+  const incoming = [];
+  const reference = (type, id, row) => ({ type:type.apiName, id, title:String(row[type.title] ?? id) });
+  if (valid) {
+    for (const [id, row] of from.index) {
+      const value = row[definition.foreignKey];
+      const targetId = String(value);
+      const match = to.index.get(targetId);
+      if (!match || match[target.key] !== value) {
+        stats.unmatched++;
+        continue;
+      }
+      stats.linked++;
+      if (selected?.type === source.apiName && selected.id === id) outgoing.push(reference(target, targetId, match));
+      if (selected?.type === target.apiName && selected.id === targetId) incoming.push(reference(source, id, row));
+    }
+  }
+  const groups = [];
+  if (selected?.type === source.apiName) groups.push({ ...definition.forward, valid, objects:outgoing });
+  if (selected?.type === target.apiName) groups.push({ ...definition.reverse, valid, objects:incoming });
+  return { stats, groups };
+}

@@ -71,7 +71,7 @@ export function initialState(seed, size) {
   return {
     seed, size, clock: 0, design: { ...initialDesign }, raw: cohort(seed, size), feed: null,
     pending: [], bookings: [], requests: [], offers: [], theatreTasks: [], writeback: [], notes: {}, sets: {}, review: {}, scenarios: {},
-    project: 'Elective Care Coordination', folders: {}, preferences: { workflow: 'Shared queue' }, reminders: [], objectTypes: [],
+    project: 'Elective Care Coordination', folders: {}, preferences: { workflow: 'Shared queue' }, reminders: [], objectTypes: [], linkTypes: [],
   };
 }
 

@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { bookingRequestReasons, dateAt, initialDesign, initialState, roleLabels, sources } from './data.js';
-import { builtInTypes, ontologyColumns, ontologyIndex, ontologyObject, ontologyRows, ontologySources } from './ontology.js';
+import { builtInTypes, ontologyColumns, ontologyIndex, ontologyLink, ontologyObject, ontologyRows, ontologySources } from './ontology.js';
 import { bookingIssue, bookingPathIssue, build, compare, constraint, currentRows, metrics, suggest } from './pipeline.js';
 import { activeOffer, canOffer, offerConsultants, theatreTaskAssignees, theatreTaskTypes, transferredSession } from './theatre.js';
 
@@ -17,7 +17,8 @@ export const grants = {
   applyTheatre: ['scheduler', 'manager'], dismissTheatre: ['scheduler', 'manager'], cancel: ['scheduler', 'manager'], complete: ['manager'],
   set: ['fde', 'ds', 'scheduler', 'quality', 'manager', 'clinician'], project: ['fde'],
   function: ['fde', 'ds', 'scheduler', 'quality', 'manager', 'clinician', 'observer'],
-  decision: ['ds', 'fde'], createObjectType: ['fde'], ai: ['fde', 'ds', 'scheduler', 'clinician', 'quality', 'manager'],
+  decision: ['ds', 'fde'], createObjectType: ['fde'], createLinkType: ['fde'], updateLinkType: ['fde'],
+  ai: ['fde', 'ds', 'scheduler', 'clinician', 'quality', 'manager'],
 };
 const designOptions = {
   identity: ['crosswalk', 'direct'], dedupe: [true, false], ranking: ['priority', 'wait'],
@@ -121,13 +122,16 @@ function rowPatch(state, command) {
   return { before, after: { ...row } };
 }
 
-function traceRegisteredTypes(state, view, emit) {
+function traceRegisteredOntology(state, view, emit) {
   const results = (state.objectTypes ?? []).map(({ apiName, source, key }) => {
     const rows = ontologyRows(state, view, source);
     const { index, missing, duplicates } = ontologyIndex(rows, key);
     return { apiName, source, key, count:rows.length, indexed:missing || duplicates ? 0 : index.size, missing, duplicates };
   });
   if (results.length) emit('ontology', '登録した型の主キーを再評価', results);
+  if (state.linkTypes?.length) emit('ontology', '登録した型の外部キーを照合', state.linkTypes.map(link => ({
+    ...link, ...ontologyLink(state, view, link).stats,
+  })));
 }
 
 function sync(state, emit) {
@@ -157,7 +161,7 @@ function sync(state, emit) {
   emit('pipeline', '行の選択・ID照合・Pre-op 期限評価', { input: state.feed.raw.epr.length, design: state.design });
   emit('dataset', '正規化済みデータセット更新', view.counts);
   emit('ontology', 'Object と Link の再構築', { pathways: view.pathways.length, sessions: view.sessions.length, alerts: view.alerts.length });
-  traceRegisteredTypes(state, view, emit);
+  traceRegisteredOntology(state, view, emit);
   return view;
 }
 
@@ -548,6 +552,39 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
       emit('ontology', 'Object Typeを登録', { ...definition, objects:index.size });
       return view;
     }
+    case 'createLinkType':
+    case 'updateLinkType': {
+      const { source, target, foreignKey, forward, reverse, original } = command;
+      const from = state.objectTypes?.find(type => type.apiName === source);
+      const to = state.objectTypes?.find(type => type.apiName === target);
+      requireRule(from && to, '登録した Object Type を外部キー側と主キー側に選択してください', 400);
+      const sides = [{ type:source, side:forward }, { type:target, side:reverse }];
+      requireRule(sides.every(({ side }) => typeof side?.apiName === 'string' && /^[a-z][A-Za-z0-9]{0,99}$/.test(side.apiName) &&
+        typeof side.label === 'string' && side.label.trim() && side.label.length <= 100), '両方向の表示名と、小文字で始まるAPI名を入力してください', 400);
+      state.linkTypes ??= [];
+      const editIndex = kind === 'updateLinkType' ? state.linkTypes.findIndex(link =>
+        link.source === original?.source && link.forward.apiName === original?.apiName) : -1;
+      requireRule(kind === 'createLinkType' || editIndex >= 0, '更新対象のLink Typeが見つかりません', 404);
+      requireRule(source !== target || forward.apiName !== reverse.apiName, '同じ型では方向ごとに異なるAPI名を指定してください');
+      const conflict = sides.some(({ type, side }) => state.linkTypes.some((link, index) => index !== editIndex &&
+        ((link.source === type && link.forward.apiName === side.apiName) || (link.target === type && link.reverse.apiName === side.apiName))));
+      requireRule(!conflict, 'この型に同じAPI名のLinkがあります');
+      const foreign = ontologyColumns(ontologyRows(state, view, from.source)).find(column => column.name === foreignKey);
+      const primary = ontologyColumns(ontologyRows(state, view, to.source)).find(column => column.name === to.key);
+      requireRule(from.properties.includes(foreignKey) && foreign?.keyEligible && primary?.keyEligible && foreign.type === primary.type,
+        '主キーと同じデータ型の外部キープロパティを指定してください', 400);
+      const definition = { source, target, foreignKey,
+        forward:{ label:forward.label.trim(), apiName:forward.apiName }, reverse:{ label:reverse.label.trim(), apiName:reverse.apiName } };
+      const { stats } = ontologyLink(state, view, definition);
+      emit('ontology', '外部キーと主キーの照合結果', { ...definition, ...stats });
+      requireRule(stats.valid, '両方の Object Type で一意な主キーが必要です');
+      const before = state.linkTypes[editIndex];
+      if (before) state.linkTypes[editIndex] = definition;
+      else state.linkTypes.push(definition);
+      emit('ontology', before ? 'Link Typeを更新' : 'Link Typeを登録', { before:before ?? null, after:definition });
+      output.result = stats;
+      return view;
+    }
     case 'save': {
       const name = String(command.name ?? '').trim();
       requireRule(name.length > 0 && name.length <= 50, 'スナップショットの名前は1〜50文字です', 400);
@@ -562,6 +599,7 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
       state.offers = snapshot.offers ?? [];
       state.theatreTasks = snapshot.theatreTasks ?? [];
       state.objectTypes = snapshot.objectTypes ?? [];
+      state.linkTypes = snapshot.linkTypes ?? [];
       emit('governance', '実験スナップショットを復元', { name: id });
       break;
     }
@@ -573,7 +611,7 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
   const updated = build(state);
   if (kind === 'design') {
     emit('dataset', '現在の取込データで設計を再評価', updated.counts);
-    traceRegisteredTypes(state, updated, emit);
+    traceRegisteredOntology(state, updated, emit);
   }
   return updated;
 }
@@ -689,7 +727,7 @@ export class Lab {
       snapshots: this.db.prepare('SELECT name FROM snapshot ORDER BY name').all().map(s => s.name),
       stages: Object.fromEntries(Object.keys(sources).map(table => [table, { ...sources[table], rows: state.raw[table].length }])),
       availableRoles: { ...grants, review: Object.keys(roleLabels).filter(role => canReview(role, state.design)) },
-      sets: state.sets, reminders: state.reminders, objectTypes:state.objectTypes ?? [], ontologySources, layers };
+      sets: state.sets, reminders: state.reminders, objectTypes:state.objectTypes ?? [], linkTypes:state.linkTypes ?? [], ontologySources, layers };
   }
 
   objectTypeColumns(source) {
@@ -703,7 +741,10 @@ export class Lab {
     if (missing || duplicates) return { status:409, error:`現在の主キーを一意にできません（欠損 ${missing}件、重複 ${duplicates}件）` };
     if (id !== null) {
       const row = index.get(id);
-      return row ? ontologyObject(definition, id, row) : { status:404, error:'Objectが見つかりません' };
+      if (!row) return { status:404, error:'Objectが見つかりません' };
+      const links = (this.state.linkTypes ?? []).filter(link => link.source === apiName || link.target === apiName)
+        .flatMap(link => ontologyLink(this.state, this.view, link, { type:apiName, id }).groups);
+      return { ...ontologyObject(definition, id, row), links };
     }
     const term = (query.get('q') ?? '').toLowerCase().slice(0, 70);
     const offset = Math.min(1_000_000, Math.max(0, Math.floor(Number(query.get('offset')) || 0)));

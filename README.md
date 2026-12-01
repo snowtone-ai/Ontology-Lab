@@ -24,6 +24,7 @@ npm.cmd start
 4. **SYSTEM EXPLORER** で欠勤と取込の Trace を相互にたどります。イベントの選択、ステップ送り、再生で入出力とKPIを比較できます。
 5. **DEPLOYMENT** の Object Model と Enrichments から、患者キーの照合を変更します。実験を保存してから Link を切り、候補が消えることを確認して復元します。比較画面では同じ元データから三つの予約判断を計算します。
 6. **PLATFORM / Ontology Manager** で FDE として Object Type を作ります。EPRの `id` を主キーにすると旧行との重複が検出されます。`row` を主キー、`id` をタイトルにして登録すると、Object Explorer から各入力行までたどれます。
+7. Pipelineの `Pathway output` から `sourceId` を主キーにした型を作ります。Link Type で EPR履歴の `id` をその主キーに結ぶと、履歴行から現在の経路へ進み、そこからすべての履歴行に戻れます。照合する列を `priority` に変えると未照合件数が表示され、編集前後の設定は Trace に残ります。
 
 **枠が未定の場合**は、待機リストから臨床担当で予約依頼を作成できます。希望セッションを空欄にして送ると、予約担当が Scheduling Requests で現在の条件に合う枠を選びます。依頼時の理由・コメントと実際の確定枠は依頼詳細から、依頼と確定の関連は Trace から確認できます。
 

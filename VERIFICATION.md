@@ -28,9 +28,10 @@
 | [NHS 公式製品デモ 1:50・予約依頼](https://www.youtube.com/watch?v=zopIMaO1CMo&t=110s) | Labでは希望セッションを省略でき、依頼理由とコメントを保存できる。予約担当は現在の診療科・担当医・日程・容量の条件から枠を選び、確定時に条件を再評価する。依頼時の指定と確定枠を区別し、Traceを関連付ける。理由分類はLabの再構築。担当医と予定時間は経路から表示し、依頼画面での上書きは未対応。 |
 | [Foundry Pipeline Builder の画面](https://www.palantir.com/docs/foundry/pipeline-builder/navigation#edit) | 公式画面の入出力・変換ノードと、選択ノードのデータプレビューを比較。Labでは定義済みのノードを選び、実データを表示して照合・履歴・鮮度を変更し、取込を実行する。自由なグラフ編集、複数の実行環境、ブランチ提案の製品操作には未対応。 |
 | [Foundry Object Type の作成](https://www.palantir.com/docs/foundry/object-link-types/create-object-type) | データセットから列を選び、主キー・タイトル・プロパティを設定する。Labでは重複または欠損のあるキーを拒否し、登録後は Object Explorer から取込元の行を開ける。公式手順の保存前レビューと分岐は、Labでは共有世界への1回の登録で代替する。 |
+| [Foundry Link Type の作成](https://www.palantir.com/docs/foundry/object-link-types/create-link-type#foreign-key-relationship-type) | 登録した型を選び、外部キーの列を同じデータ型の主キーに結ぶ。両方向の表示名・API名を設定し、Object Explorer で順方向・逆方向に移動できる。Labでは照合数を登録・更新時と再取込の Trace に表示。結合テーブルや backing Object は未実装。 |
 | [Foundry AIP Logic の画面](https://www.palantir.com/docs/foundry/logic/getting-started#application-interface) | 公式画面は入力・ブロック・出力の編集、Debugger、Runパネル。Labは入力と出力、実行前に選ぶ業務タスク、提案を提示し、ツール実行とActionは Explorer に記録する。汎用ブロック編集、モデル選択、公式AIP実行環境は未対応。 |
 
-公式製品デモの該当場面、研修資料と製品ドキュメントの画面、LabのWindows Chromeスクリーンショットを照合した。`npm.cmd run verify:windows` が `output/playwright/windows-*/` に `operations.png`、`overview.png`、`request.png`、`pipeline.png`、`trace.png`、`aip.png`、`compact.png` を出力する。ブラウザE2Eは `output/playwright/results/` に `theatre-diary.png`、`offer-available.png`、`theatre-task-resolved.png`、`dataset-object.png` を保存する。Chesterfield と Aviation の動画は公開字幕で照合した。非公開テナント操作は **NOT VERIFIED**。
+公式製品デモの該当場面、研修資料と製品ドキュメントの画面、LabのWindows Chromeスクリーンショットを照合した。`npm.cmd run verify:windows` が `output/playwright/windows-*/` に `operations.png`、`overview.png`、`request.png`、`pipeline.png`、`trace.png`、`aip.png`、`compact.png` を出力する。ブラウザE2Eは `output/playwright/results/` に `theatre-diary.png`、`offer-available.png`、`theatre-task-resolved.png`、`dataset-object.png`、`reverse-link.png` を保存する。Chesterfield と Aviation の動画は公開字幕で照合した。非公開テナント操作は **NOT VERIFIED**。
 
 ## 製品対応
 
@@ -39,8 +40,8 @@
 | Home／プロジェクト管理 | プロジェクト名変更、リソースをフォルダーに移動し絞り込み | 任意ファイルのアップロード、組織間共有は対象外 |
 | Data Connection／Datasets／Data Lineage | 取込元とスキーマ、CSV出力、編集、遅延、現行データ、Traceによる依存と反映の確認 | ローカル合成ソース。実 PAS/EPR、Foundryエージェント、分散処理は未接続 |
 | Pipeline Builder | 重複解決、患者キー、術前評価鮮度のルールを変え、取込とデータプレビューを実行 | ケース固有のDAG。汎用変換の作成や製品のコラボレーション機能は未実装 |
-| Ontology Manager | 単一の取込済みデータセットやPipeline出力から Object Type を登録。既存業務の型名、Linkの照合、Interfaceの構成、Actionのロールも変更できる | 新規型のプロパティは接続元の列から選択。複数ソースの型、計算式、任意の Link Type・Action Type の新規作成は未実装 |
-| Object Explorer／Views／Sets | Object、関連レコード、ソースと、条件を保存した集合を検査。登録した型の検索と主キーによる取得 | 保存済み集合は既存の業務型に対応。Foundryの検索構文や汎用グループアクセスとの互換性は対象外 |
+| Ontology Manager | データセットやPipeline出力から Object Type を登録し、登録した型の外部キー Link Type を作成・編集。既存業務の型名、Linkの照合、Interfaceの構成、Actionのロールも変更できる | 新規型のプロパティは単一ソースの列から選択。複数ソース、計算式、多対多Link、新規のAction Typeは未実装 |
+| Object Explorer／Views／Sets | Object、関連レコード、ソースと、条件を保存した集合を検査。登録した型の検索と主キーによる取得、登録した Link の双方向探索 | 保存済み集合は既存の業務型に対応。Foundryの検索構文や汎用グループアクセスとの互換性は対象外 |
 | Functions／Actions／Action Log | 適合性、申請・レビュー・適用・予約・差し戻し・取消・実施、課題の割当と引継ぎ、監査とロールバック | 本番病院の承認細則は非公開。予約台帳はローカル |
 | Workshop | 状態を共有する業務アプリ、共有／診療科別の切り替え | ウィジェット・変数・イベントを新規に組むエディターは未実装 |
 | Developer Console／OSDK | リソースのJSON、Node.jsクライアントでObject取得とAction | PalantirのAPI、認証、コード生成との互換性は対象外 |
@@ -56,14 +57,14 @@ Windows ビルド26300、AMD Ryzen 5 7430U、RAM 15.4 GiB、Node 24.14.0。Chrom
 
 | 測定項目 | 目標 | 実測 |
 |---|---:|---:|
-| 新規DBで起動し集計API応答 | 3,000ms | 964ms |
-| Chromeで業務一覧と選択行の操作を表示 | 3,000ms | 1,001ms |
-| 集計API p95（30回） | 250ms | 11ms |
-| 取込Action p95（15回） | 500ms | 475ms |
-| 84日比較 | 2,000ms | 455ms |
-| 既存DBでプロセス再起動し集計API応答 | 参考 | 999ms |
+| 新規DBで起動し集計API応答 | 3,000ms | 851ms |
+| Chromeで業務一覧と選択行の操作を表示 | 3,000ms | 1,040ms |
+| 集計API p95（30回） | 250ms | 8ms |
+| 取込Action p95（15回） | 500ms | 341ms |
+| 84日比較 | 2,000ms | 398ms |
+| 既存DBでプロセス再起動し集計API応答 | 参考 | 517ms |
 
-取込p95は実行間で変動した。Diary追加時は535msで目標を超え、単独再実行で248msと329msを記録した。Object Type追加時は625msで目標を超え、再実行は475msだった。目標は500msのまま。測定条件は初期の型構成。
+取込p95は実行間で変動した。Diary追加時は535msで目標を超え、単独再実行で248msと329msを記録した。Object Type追加時は625msで目標を超え、再実行は475msだった。Link Type追加後は341ms。目標は500msのまま。測定条件は初期の型構成。
 
 初期画面は待機3,773件、18週以上1,180件、予約427件、84日以内の利用可能時間に対する予約分42.0%。Chromeから `RTT-00661` を予約し、プロセス再起動後に `L-001` の予約として確認。390px幅の Chrome で手術一覧とDiaryが画面幅に収まることを確認した。表とタブは領域内を横スクロールする。
 
@@ -72,6 +73,8 @@ Windows ビルド26300、AMD Ryzen 5 7430U、RAM 15.4 GiB、Node 24.14.0。Chrom
 Diaryで予約した症例と術前評価を読み、その経路を開いた。別タブから職員の不在を適用して取り込むと、Diaryはリロードなしで要対応に変わり、解除と再取込で復旧した。日程の切り替えと担当医の絞り込みも確認した。術前評価ソースの変更は取込後にDiaryへ反映されることをサーバーテストで確認した。
 
 EPRの経路IDを Object Type の主キーに指定すると、重複39件で登録を拒否した。一意な `row` に切り替えると4,239件の型を登録でき、リロード後の Object Explorer から `RTT-00007-OLD` のソース行を開いた。既存ソースの変更は取込後に反映された。設計変更でPipeline出力のキーが再び重複すると、取得を止めてTraceに件数を残し、設計を元に戻すと取得が復旧した。
+
+履歴行の `priority` を経路の主キーに照合すると0件だった。`id` へ編集すると4,239件が照合し、リロード後に履歴行から現在の経路を開き、逆方向の2行から旧レコードを選択できた。照合列の型不一致と作成権限の拒否、重複キーで無効になった関係の復旧、実験の復元によるLink定義の巻き戻しもサーバーテストで確認した。
 
 同じ予約を確定した後の14日比較。充足率の分母は、既存予約を差し引いた手術室の空き6,135分。
 
@@ -97,7 +100,7 @@ EPRの経路IDを Object Type の主キーに指定すると、重複39件で登
 | System Explorer | PASS | 予約成功と拒否、書き込み、ステップ実行、医師欠勤と次の取込で関連Traceを確認。 |
 | Gemini / AIP | BLOCKED | キーと公式SDKでモデル情報取得は成功。AI Studioのプロジェクト課金状態・無料枠の確認にはログインが必要。Cloud CLIにも有効なログイン・アプリケーション認証情報がなかった。生成は未実行。代替応答でツール呼び出し・提案・権限・承認を検証。 [モデル](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite)・[料金](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite)・[課金情報API](https://docs.cloud.google.com/billing/docs/reference/rest/v1/projects/getBillingInfo) |
 | 学習実験 | PASS | 合成データ、現場条件、権限、Linkを変更し、保存・復元。初期状態は同じシードで再生成。 |
-| 実行品質 | PASS | production build、Windowsの起動・再起動、Chrome・Edge、性能を検証。 |
+| 実行品質 | PASS / FAIL | ビルド、Windowsの起動・再起動、Chrome・Edge、最新の性能測定はPASS。以前の取込p95は2回500msを超えた。 |
 | Evidence integrity | PASS | UIの出典と区分 FACT、REAL DATA、RECONSTRUCTED、SYNTHETIC、UNKNOWN。 |
 | Engineering quality | PASS | Ponytailの導入、原文の保存、最小限の依存、業務経路の自動テスト。独立レビューで指摘を受け修正した。 |
 | Git delivery | PASS | [既存の公開リポジトリの通常ブランチ](https://github.com/snowtone-ai/Ontology-Lab/tree/ontology-lab)。ビルド、DB、画像、認証情報を公開差分から除いた。 |

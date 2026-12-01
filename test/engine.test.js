@@ -239,11 +239,11 @@ test('theatre tasks enforce assignment, hand off atomically and resolve against 
   }
 });
 
-test('registers dataset-backed object types with audited primary-key validation and live source data', () => {
+test('builds object and link types from datasets and audits invalid and restored keys', () => {
   const lab = new Lab(':memory:');
   try {
     const command = { kind:'createObjectType', apiName:'PathwayHistory', label:'経路履歴', source:'epr', key:'id', title:'id',
-      properties:['id','row','priority'] };
+      properties:['id','row','priority','minutes'] };
     const query = new URLSearchParams({ q:'RTT-00007', limit:1 });
     mutate(lab, 'fde', { kind:'save', name:'Before types' });
     mutate(lab, 'scheduler', command, 403);
@@ -266,15 +266,37 @@ test('registers dataset-backed object types with audited primary-key validation 
     assert.equal(lab.customObjects('PathwayHistory', old.id, query).properties.priority, 'P2');
     assert.equal(lab.detail('trace', imported.trace).events.find(event => event.title === '登録した型の主キーを再評価').detail[0].indexed, 4239);
     mutate(lab, 'fde', { ...command, apiName:'CanonicalCase', source:'canonicalPathways', key:'sourceId', properties:['id','sourceId','priority'] });
+    const link = { kind:'createLinkType', source:'PathwayHistory', target:'CanonicalCase', foreignKey:'id',
+      forward:{ apiName:'currentPathway', label:'現在の経路' }, reverse:{ apiName:'sourceHistory', label:'履歴行' } };
+    mutate(lab, 'clinician', link, 403);
+    mutate(lab, 'fde', { ...link, foreignKey:'minutes' }, 400);
+    const unmatched = mutate(lab, 'fde', { ...link, foreignKey:'priority' });
+    assert.equal(unmatched.result.unmatched, 4239);
+    const navigate = (type, id, side) => lab.customObjects(type, id, query).links.find(group => group.apiName === side);
+    assert.equal(navigate('PathwayHistory', old.id, 'currentPathway').objects.length, 0);
+    mutate(lab, 'fde', link, 409);
+    const updatedLink = mutate(lab, 'fde', { ...link, kind:'updateLinkType', original:{ source:'PathwayHistory', apiName:'currentPathway' } });
+    assert.deepEqual(updatedLink.result, { sourceRows:4239, linked:4239, unmatched:0, valid:true });
+    const change = lab.detail('trace', updatedLink.trace).events.find(event => event.title === 'Link Typeを更新').detail;
+    assert.equal(change.before.foreignKey, 'priority');
+    assert.equal(change.after.foreignKey, 'id');
+    assert.deepEqual(navigate('PathwayHistory', old.id, 'currentPathway').objects, [{ type:'CanonicalCase', id:'RTT-00007', title:'RTT-00007' }]);
+    assert.deepEqual(navigate('CanonicalCase', 'RTT-00007', 'sourceHistory').objects.map(ref => ref.id), ['RTT-00007', 'RTT-00007-OLD']);
     const invalidated = mutate(lab, 'fde', { kind:'design', key:'dedupe', value:false });
     assert.equal(lab.customObjects('CanonicalCase', null, query).status, 409);
     const typeCheck = lab.detail('trace', invalidated.trace).events.find(event => event.title === '登録した型の主キーを再評価')
       .detail.find(type => type.apiName === 'CanonicalCase');
     assert.equal(typeCheck.duplicates, 39);
     assert.equal(typeCheck.indexed, 0);
+    assert.equal(navigate('PathwayHistory', old.id, 'currentPathway').valid, false);
     mutate(lab, 'fde', { kind:'design', key:'dedupe', value:true });
+    const rerun = mutate(lab, 'fde', { kind:'run' });
+    const checks = lab.detail('trace', rerun.trace).events.find(event => event.title === '登録した型の外部キーを照合').detail;
+    assert.deepEqual(checks.map(check => check.linked), [4239]);
+    assert.equal(navigate('PathwayHistory', old.id, 'currentPathway').valid, true);
     assert.equal(lab.customObjects('CanonicalCase', null, query).total, 1);
     mutate(lab, 'fde', { kind:'restore', id:'Before types' });
+    assert.deepEqual(lab.summary().linkTypes, []);
     assert.equal(lab.customObjects('PathwayHistory', null, query).status, 404);
   } finally {
     lab.db.close();
