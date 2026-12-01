@@ -1,9 +1,101 @@
 import { useState } from 'react';
-import { Button, Callout, Dialog, DialogBody, DialogFooter, HTMLSelect, TextArea } from '@blueprintjs/core';
+import { Button, Callout, Dialog, DialogBody, DialogFooter, HTMLSelect, Tag, TextArea } from '@blueprintjs/core';
+import { theatreTaskAssignees, theatreTaskTypes } from '../server/theatre.js';
 import { EvidenceButton, Loading, Status, useApi } from './ui.jsx';
 
 const scopeLabels = { same:'同じ診療科', any:'全診療科' };
 const offerStatus = offer => offer.status === 'applied' ? '手術台帳更新済み' : <Status value={offer.status} />;
+const taskInitial = { type:'cases', assignee:'scheduler', comment:'' };
+const taskOperations = { comment:'コメントを追加', resolve:'解決して閉じる', dismiss:'却下して閉じる', followup:'閉じてフォローアップ' };
+
+export function TaskStatus({ status }) {
+  return status === 'dismissed' ? <Tag minimal>却下済み</Tag> : <Status value={status} />;
+}
+
+function TaskFields({ task, change, roles }) {
+  return <>
+    <label className="field">課題の種類<HTMLSelect fill value={task.type} onChange={e => change({ ...task, type:e.target.value })}
+      options={Object.entries(theatreTaskTypes).map(([value,label]) => ({value,label}))} /></label>
+    <label className="field">課題の担当<HTMLSelect fill value={task.assignee} onChange={e => change({ ...task, assignee:e.target.value })}
+      options={theatreTaskAssignees.map(value => ({value,label:roles[value]}))} /></label>
+    <label className="field">依頼内容<TextArea fill value={task.comment} maxLength={500} onChange={e => change({ ...task, comment:e.target.value })} /></label>
+  </>;
+}
+
+export function TaskControls({ session, ctx }) {
+  const [open, setOpen] = useState(false);
+  const [task, setTask] = useState(taskInitial);
+  const canCreate = ctx.summary.availableRoles.createTheatreTask.includes(ctx.role) && session.leadDays >= 0 && session.leadDays <= 84;
+  return <>
+    {canCreate && <div className="actions"><Button icon="add" onClick={() => { setTask(taskInitial); setOpen(true); }}>手術枠の課題を追加</Button></div>}
+    <Dialog title="手術枠の課題を追加" isOpen={open} onClose={() => setOpen(false)}>
+      <DialogBody><p>{session.id} · {session.date} · {session.theatre}</p><TaskFields task={task} change={setTask} roles={ctx.summary.roles} /></DialogBody>
+      <DialogFooter actions={<>
+        <Button onClick={() => setOpen(false)}>閉じる</Button>
+        <Button intent="primary" disabled={!task.comment.trim() || ctx.busy} onClick={async () => {
+          const result = await ctx.act({ kind:'createTheatreTask', id:session.id, ...task });
+          if (result) ctx.navigate('operations', 'theatreActions', result.result.task);
+        }}>課題を割り当てる</Button>
+      </>} />
+    </Dialog>
+    {session.tasks.length > 0 && <details><summary>このセッションの課題（{session.tasks.length}件）</summary>
+      {session.tasks.map(({ id,type,status }) => <div className="inline gap" key={id}>
+        <Button size="small" variant="minimal" onClick={() => ctx.navigate('operations', 'theatreActions', id)}>{theatreTaskTypes[type]}</Button>
+        <TaskStatus status={status} />
+      </div>)}
+    </details>}
+  </>;
+}
+
+export function TaskDetail({ id, ctx }) {
+  const { data:task, error } = useApi('theatre-task/' + encodeURIComponent(id), ctx.version);
+  const [operation, setOperation] = useState('comment');
+  const [comment, setComment] = useState('');
+  const [booking, setBooking] = useState('');
+  const [followup, setFollowup] = useState(taskInitial);
+  if (!task) return <Loading error={error} />;
+  const roles = ctx.summary.roles;
+  const canUpdate = ctx.role === task.assignee || ctx.role === 'manager';
+  const needsBooking = task.type === 'cases' && operation === 'resolve';
+  const validBooking = task.bookings.some(row => row.id === booking);
+  return <>
+    <div className="detail-caption"><span className="eyebrow">Theatre Actions</span><TaskStatus status={task.status} /></div>
+    <h2>{theatreTaskTypes[task.type]}</h2>
+    <dl className="facts">
+      <div><dt>手術枠</dt><dd>{task.session}</dd></div><div><dt>担当</dt><dd>{roles[task.assignee]}</dd></div>
+      <div><dt>作成日</dt><dd>{task.initiatedOn}</dd></div>
+      {task.bookedPathway && <div><dt>追加した症例</dt><dd>{task.bookedPathway}</dd></div>}
+    </dl>
+    <div className="section-title"><h3>対応履歴</h3></div>
+    <ul className="history-list">{task.history.map(({ role, operation, date, comment, trace }) => <li key={trace}>
+      <strong>{operation === 'create' ? '課題の作成' : taskOperations[operation]}</strong>
+      <p className="muted small">{date} · {roles[role]}</p><p>{comment}</p>
+      <Button size="small" variant="minimal" onClick={() => ctx.navigate('explorer', 'all', trace)}>対応のTrace</Button>
+    </li>)}</ul>
+    {task.status === 'open' && (canUpdate ? <>
+      <label className="field">課題の操作<HTMLSelect fill value={operation} onChange={e => setOperation(e.target.value)}
+        options={Object.entries(taskOperations).map(([value,label]) => ({value,label}))} /></label>
+      <label className="field">対応コメント<TextArea fill value={comment} maxLength={500} onChange={e => setComment(e.target.value)} /></label>
+      {needsBooking && (task.bookings.length ? <label className="field">追加した症例<HTMLSelect fill value={validBooking ? booking : ''}
+        options={[{value:'',label:'選択…'}, ...task.bookings.map(({ id, pathway }) => ({value:id,label:pathway}))]}
+        onChange={e => setBooking(e.target.value)} /></label> : <p className="muted">解決するには、セッションから症例を予約してください。</p>)}
+      {operation === 'followup' && <fieldset><legend>フォローアップ先</legend><TaskFields task={followup} change={setFollowup} roles={roles} /></fieldset>}
+      <div className="actions"><Button intent="primary" disabled={ctx.busy || !comment.trim() || needsBooking && !validBooking || operation === 'followup' && !followup.comment.trim()}
+        onClick={async () => {
+          const result = await ctx.act({ kind:'updateTheatreTask', id, operation, comment, booking, followup });
+          if (!result) return;
+          setComment(current => current === comment ? '' : current);
+          if (result.result?.task) ctx.navigate('operations', 'theatreActions', result.result.task);
+        }}>{taskOperations[operation]}</Button></div>
+    </> : <p className="muted">更新できる担当は {roles[task.assignee]} と運用管理者です。</p>)}
+    <div className="detail-foot">
+      <Button size="small" variant="minimal" onClick={() => ctx.navigate('operations', 'sessions', task.session)}>セッションを開く</Button>
+      {task.parent && <Button size="small" variant="minimal" onClick={() => ctx.navigate('operations', 'theatreActions', task.parent)}>元の課題を開く</Button>}
+      {task.followup && <Button size="small" variant="minimal" onClick={() => ctx.navigate('operations', 'theatreActions', task.followup)}>フォローアップを開く</Button>}
+      <EvidenceButton id="theatreSop" open={ctx.openEvidence} />
+    </div>
+  </>;
+}
 
 export const offerColumns = [
   ['session','リストID'], ['specialty','元の診療科'], ['scope','募集範囲', row => scopeLabels[row.scope]],

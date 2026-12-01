@@ -1,4 +1,8 @@
 export const transferredSession = 'Taken - different surgeon/specialty';
+export const theatreTaskTypes = {
+  cases:'症例追加', issue:'その他の課題', anaesthetist:'麻酔担当の手配', room:'手術室の変更', cancel:'セッションの取消',
+};
+export const theatreTaskAssignees = ['scheduler', 'clinician', 'manager'];
 
 export function activeOffer(offer) {
   return ['offered', 'approved', 'applied'].includes(offer.status);

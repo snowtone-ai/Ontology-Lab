@@ -174,6 +174,8 @@ function Functions({ ctx }) {
       {id:'book', label:'Commit Booking', policy:'予約担当', trigger:'臨床レビュー済みで制約を再評価'},
       {id:'apply', label:'Apply EPR Correction', policy:'品質担当', trigger:'対象申請が処理待ち'},
       {id:'offerTheatre', label:'Offer Out', policy:'予約担当・運用管理者', trigger:'今後12週間の予約のない枠を募集'},
+      {id:'createTheatreTask', label:'Create Theatre Action', policy:'予約担当・運用管理者', trigger:'今後12週間の手術枠に課題と担当を割り当て'},
+      {id:'updateTheatreTask', label:'Update Theatre Action', policy:'課題担当・運用管理者', trigger:'未処理の課題を更新。症例追加の解決では確定済み予約を照合'},
       {id:'approveTheatre', label:'Approve / Apply Theatre Offer', policy:'運用管理者が承認、予約担当または運用管理者が適用', trigger:'診療科、担当医の空き、手術室の条件を確認'},
     ]} columns={[[ 'label','Action Type' ],['policy','実行権限'],['trigger','適用条件']]} />
     <div className="actions"><Button onClick={() => ctx.navigate('operations')}>業務アプリで実行</Button>

@@ -94,7 +94,7 @@ server.on('request', async (request, response) => {
       }
       if (route === 'pipeline') return send(response, lab.preview(url.searchParams.get('stage')));
       if (route === 'booking-options') return send(response, lab.bookingOptions(decodeURIComponent(value ?? '')));
-      if (['session', 'pathway', 'trace', 'request', 'offer'].includes(route)) {
+      if (['session', 'pathway', 'trace', 'request', 'offer', 'theatre-task'].includes(route)) {
         const result = lab.detail(route, decodeURIComponent(value ?? ''));
         return result ? send(response, result) : send(response, { error: '対象が見つかりません' }, 404);
       }

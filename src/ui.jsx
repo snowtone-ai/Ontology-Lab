@@ -22,10 +22,11 @@ export const statusLabels = {
   requested: '申請済み', applied: 'EPR更新済み', confirmed: '取込照合済み', cancelled: '取消済み',
   reviewed: '臨床レビュー済み', declined: '差し戻し済み', superseded: 'レビュー無効',
   offered: '募集を公開', approved: '承認済み', dismissed: '取下げ済み',
+  open: '対応待ち', resolved: '解決済み', handedOff: '引継ぎ済み',
 };
 export function Status({ value }) {
-  const intent = ['booked', 'completed', 'confirmed', 'reviewed'].includes(value) ? 'success' :
-    ['deferred', 'requested', 'applied', 'offered', 'approved'].includes(value) ? 'warning' : 'none';
+  const intent = ['booked', 'completed', 'confirmed', 'reviewed', 'resolved'].includes(value) ? 'success' :
+    ['deferred', 'requested', 'applied', 'offered', 'approved', 'open'].includes(value) ? 'warning' : 'none';
   return <Tag minimal intent={intent}>{statusLabels[value] ?? value}</Tag>;
 }
 
@@ -74,7 +75,7 @@ export function DataTable({ rows, columns, selected, onSelect, empty = '該当�
         {columns.map(([key, label, render], column) => {
           const value = render ? render(row) : String(row[key] ?? '—');
           return <td key={key} title={typeof value === 'string' ? value : undefined}>
-            {column === 0 && onSelect ? <button type="button" className="table-select" aria-label={label + ' ' + id} aria-pressed={selected === id} onClick={event => { event.stopPropagation(); onSelect(row); }}>{value}</button> : value}
+            {column === 0 && onSelect ? <button type="button" className="table-select" aria-label={row.selectionLabel ?? label + ' ' + id} aria-pressed={selected === id} onClick={event => { event.stopPropagation(); onSelect(row); }}>{value}</button> : value}
           </td>;
         })}
       </tr>;

@@ -185,6 +185,50 @@ test('theatre offers reserve a slot, validate a new consultant and take effect a
   }
 });
 
+test('theatre tasks enforce assignment, hand off atomically and resolve against newly booked cases', () => {
+  const lab = new Lab(':memory:');
+  try {
+    const session = 'L-001';
+    const request = { kind:'createTheatreTask', id:session, type:'cases', assignee:'clinician', comment:'空き時間に追加の症例を確認' };
+    mutate(lab, 'fde', { kind:'save', name:'Before tasks' });
+    mutate(lab, 'observer', request, 403);
+    mutate(lab, 'scheduler', { ...request, id:undefined }, 409);
+    mutate(lab, 'scheduler', { ...request, type:{ toString:null, valueOf:null } }, 400);
+    const created = mutate(lab, 'scheduler', request);
+    const id = created.result.task;
+    const update = { kind:'updateTheatreTask', id, comment:'患者は手術を希望' };
+    mutate(lab, 'scheduler', { ...update, operation:'comment' }, 403);
+    const commented = mutate(lab, 'clinician', { ...update, operation:'comment' });
+    assert.equal(lab.detail('theatre-task', id).status, 'open');
+    const followup = { type:'cases', assignee:'scheduler', comment:'適合する患者の枠を確定' };
+    mutate(lab, 'clinician', { ...update, operation:'followup', followup:{ ...followup, comment:'' } }, 400);
+    const handedOff = mutate(lab, 'clinician', { ...update, operation:'followup', followup });
+    const next = handedOff.result.task;
+    assert.equal(lab.detail('theatre-task', id).followup, next);
+    assert.equal(lab.detail('theatre-task', next).parent, id);
+    assert.ok(lab.detail('trace', handedOff.trace).related.includes(commented.trace));
+    assert.deepEqual(lab.page('theatreActions', new URLSearchParams({filter:'assigned',role:'scheduler'})).rows.map(row => row.id), [next]);
+    const resolve = { ...update, id:next, operation:'resolve' };
+    mutate(lab, 'scheduler', resolve, 409);
+    const path = lab.detail('session', session).suggested[0].id;
+    mutate(lab, 'clinician', { kind:'review', id:path, session });
+    const book = mutate(lab, 'scheduler', { kind:'book', id:path, session });
+    const booking = lab.detail('session', session).bookings.find(row => row.pathway === path).id;
+    const resolved = mutate(lab, 'scheduler', { ...resolve, booking });
+    assert.ok(lab.detail('trace', resolved.trace).related.includes(book.trace));
+    assert.equal(lab.detail('theatre-task', next).bookedPathway, path);
+    assert.deepEqual(lab.detail('session', session).tasks.map(row => row.status), ['handedOff', 'resolved']);
+    mutate(lab, 'scheduler', { ...resolve, booking }, 409);
+    const manual = mutate(lab, 'manager', { ...request, type:'anaesthetist' }).result.task;
+    mutate(lab, 'manager', { ...update, id:manual, operation:'dismiss' });
+    assert.equal(lab.detail('theatre-task', manual).status, 'dismissed');
+    mutate(lab, 'fde', { kind:'restore', id:'Before tasks' });
+    assert.deepEqual(lab.detail('session', session).tasks, []);
+  } finally {
+    lab.db.close();
+  }
+});
+
 test('Gemini structured tools validate candidates, trace calls, and leave approval to roles', async () => {
   const lab = new Lab(':memory:');
   try {

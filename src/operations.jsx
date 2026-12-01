@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button, Callout, Dialog, DialogBody, DialogFooter, HTMLSelect, Icon, InputGroup, Tag, TextArea } from '@blueprintjs/core';
 import { bookingRequestReasons } from '../server/data.js';
-import { OfferControls, OfferDetail, offerColumns } from './theatre.jsx';
+import { OfferControls, OfferDetail, TaskControls, TaskDetail, TaskStatus, offerColumns } from './theatre.jsx';
 import { DataTable, EvidenceButton, Heading, Json, Kpis, Loading, PagedTable, Status, Subnav, pathwayColumns, useApi } from './ui.jsx';
 
 const subnav = [
@@ -36,7 +36,7 @@ const requestColumns = [
 ];
 const theatreColumns = [
   ['session','リストID'], ['type','アクション'], ['week','時点', row => row.week ? row.week + '週' : row.initiatedOn], ['role','担当'],
-  ['issues','レビュー時点の課題', row => row.issues ? row.issues.join(' / ') : <Status value={row.status} />],
+  ['issues','課題・進捗', row => row.issues ? row.issues.join(' / ') : row.kind === 'task' ? <TaskStatus status={row.status} /> : <Status value={row.status} />],
 ];
 const extraPathwayColumns = [['patient','患者ID'], ['consultant','担当医'], ['referred','RTT開始日']];
 const viewStorage = 'lab-operational-views';
@@ -237,6 +237,7 @@ export function SessionDetail({ id, ctx, initialPath }) {
       {!session.offer && <OfferControls key={'offer/' + id} session={session} ctx={ctx} />}
     </div>
     {session.offer && <OfferControls key={'offer/' + id} session={session} ctx={ctx} />}
+    <TaskControls key={'task/' + id} session={session} ctx={ctx} />
     {(session.requests.length > 0 || session.bookings.length > 0 || Object.keys(session.reviews).length > 0) &&
       <details><summary>このセッションの履歴</summary><Json value={{ reviewed: session.reviews, requests: session.requests, bookings: session.bookings }} /></details>}
   </>;
@@ -278,7 +279,8 @@ export function Operations({ ctx }) {
   const query = isSessions ? { q: text, site, specialty, staff } :
     isAlerts ? { q: text, filter: filter === 'showAll' ? 'all' : 'open' } :
       isPaths ? { q:text, filter, staff, specialty:selectedSpecialty, ...(isPoa ? { poa:'incomplete' } : {}) } :
-        isOffers ? { q:text, filter:filter === 'showAll' ? 'all' : 'open' } : { q:text };
+        isOffers ? { q:text, filter:filter === 'showAll' ? 'all' : 'open' } :
+          isTheatre ? { q:text, filter, role:ctx.role } : { q:text };
   const baseColumns = isSessions ? sessionColumns : isPaths ? pathwayColumns : isAlerts ? alertColumns : isWrites ? writeColumns :
     isRequests ? requestColumns : isTheatre ? theatreColumns : isOffers ? offerColumns : bookingColumns;
   const columnChoices = isPaths ? [...baseColumns, ...extraPathwayColumns] : baseColumns;
@@ -299,7 +301,7 @@ export function Operations({ ctx }) {
             <small>{isSessions ? 'Assisted Theatre Scheduling · 最大12週間' :
               isPoa ? '術前評価が未完了・未照合の待機経路' : isPaths ? (showServices ? '診療科別の作業リスト' : '共有待機リスト') :
               isAlerts ? '検証から変更申請へ' : isWrites ? '申請、EPR適用、取込照合' : isRequests ? '臨床レビューから予約チームへ' :
-                isTheatre ? '6-4-2レビューと振替依頼の記録' : isOffers ? '振替の募集・承認・手術台帳への適用' : '予約・取消・実施の記録'}</small>
+                isTheatre ? '手術枠の課題、6-4-2レビュー、振替依頼' : isOffers ? '振替の募集・承認・手術台帳への適用' : '予約・取消・実施の記録'}</small>
           </div>
           <Tag minimal intent="primary">合成データ</Tag>
         </div>
@@ -315,6 +317,8 @@ export function Operations({ ctx }) {
             options={[{value:'',label:'全担当医'}, ...staffList.map(row => ({value:row.id,label:row.id}))]} />}
           {isAlerts && <Button active={filter === 'showAll'} onClick={() => setFilter(filter === 'showAll' ? 'all' : 'showAll')}>確認済みも表示</Button>}
           {isOffers && <Button active={filter === 'showAll'} onClick={() => setFilter(filter === 'showAll' ? 'all' : 'showAll')}>処理済みも表示</Button>}
+          {isTheatre && <Button aria-pressed={filter === 'assigned'} active={filter === 'assigned'}
+            onClick={() => setFilter(filter === 'assigned' ? 'all' : 'assigned')}>自分の担当・対応待ち</Button>}
         </div>
         {(isSessions || isPaths) && <SavedViews key={'views/' + modeTab} ctx={ctx} mode={modeTab} columns={columnChoices} order={order} updateOrder={updateOrder}
           fields={{ text, filter, specialty, site, staff }} restore={view => {
@@ -324,10 +328,12 @@ export function Operations({ ctx }) {
           }} />}
         <PagedTable key={'table/' + modeTab} route={isPoa ? 'pathways' : modeTab} query={query} version={ctx.version}
           columns={order.map(id => columnChoices.find(([key]) => key === id)).filter(Boolean)}
-          selected={isSessions ? sessionId : isRequests || isOffers ? ctx.target : selectedId}
+          selected={isSessions ? sessionId : isRequests || isOffers || isTheatre ? ctx.target ?? selectedId : selectedId}
           onSelect={row => {
             if (isRequests || isOffers || isSessions) ctx.navigate('operations', modeTab, row.id);
             else if (isTheatre && row.kind === 'offer') ctx.navigate('operations', 'offers', row.id);
+            else if (isTheatre && row.kind === 'task') ctx.navigate('operations', modeTab, row.id);
+            else if (isTheatre) ctx.navigate('operations', 'sessions', row.session);
             else setSelected(isPaths ? row.id : row);
           }} />
       </div>
@@ -349,8 +355,8 @@ export function Operations({ ctx }) {
           isWrites ? <WriteDetail selection={selected} ctx={ctx} /> :
           isRequests ? <RequestDetail key={ctx.target} id={ctx.target} ctx={ctx} /> :
           isOffers ? <OfferDetail key={ctx.target} id={ctx.target} ctx={ctx} /> :
-          isTheatre ? selected ? <SessionDetail key={selected.session} id={selected.session} ctx={ctx} /> :
-            <div className="empty muted">レビュー記録を選択してください。</div> : <BookingDetail selection={selected} ctx={ctx} />}
+          isTheatre ? ctx.target ? <TaskDetail key={ctx.target} id={ctx.target} ctx={ctx} /> :
+            <div className="empty muted">手術枠の課題またはレビュー記録を選択してください。</div> : <BookingDetail selection={selected} ctx={ctx} />}
       </aside>
     </section>}
   </>;

@@ -4,7 +4,7 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { bookingRequestReasons, dateAt, initialDesign, initialState, roleLabels, sources } from './data.js';
 import { bookingIssue, bookingPathIssue, build, compare, constraint, currentRows, metrics, suggest } from './pipeline.js';
-import { activeOffer, canOffer, offerConsultants, transferredSession } from './theatre.js';
+import { activeOffer, canOffer, offerConsultants, theatreTaskAssignees, theatreTaskTypes, transferredSession } from './theatre.js';
 
 export const grants = {
   run: ['fde'], design: ['fde'], edit: ['fde', 'quality'], scenario: ['fde', 'manager'],
@@ -12,6 +12,7 @@ export const grants = {
   alert: ['clinician', 'quality'], requestChange: ['clinician', 'scheduler'], apply: ['quality'], review: ['clinician'], book: ['scheduler'],
   declineRequest: ['scheduler'],
   theatreReview: ['scheduler', 'manager'], offerTheatre: ['scheduler', 'manager'], approveTheatre: ['manager'],
+  createTheatreTask: ['scheduler', 'manager'], updateTheatreTask: theatreTaskAssignees,
   applyTheatre: ['scheduler', 'manager'], dismissTheatre: ['scheduler', 'manager'], cancel: ['scheduler', 'manager'], complete: ['manager'],
   set: ['fde', 'ds', 'scheduler', 'quality', 'manager', 'clinician'], project: ['fde'],
   function: ['fde', 'ds', 'scheduler', 'quality', 'manager', 'clinician', 'observer'],
@@ -38,6 +39,23 @@ function queueWriteback(state, path, kind, changes, role, emit) {
 }
 function requestedFields(entry) {
   return entry.changes ?? (entry.kind === 'remove' ? { status:'removed' } : { priority:entry.priority });
+}
+
+function newTheatreTask(state, session, command, role, trace, parent) {
+  const { type, assignee, comment } = command;
+  requireRule(typeof type === 'string' && Object.hasOwn(theatreTaskTypes, type) && theatreTaskAssignees.includes(assignee),
+    '課題の種類と担当を選択してください', 400);
+  requireRule(typeof comment === 'string' && comment.length <= 500 && comment.trim(), '依頼内容を500文字以内で入力してください', 400);
+  const task = { id:randomUUID(), session, type, assignee, status:'open', initiatedOn:dateAt(state.clock), lastTrace:trace,
+    history:[{ role, operation:'create', date:dateAt(state.clock), comment:comment.trim(), trace }] };
+  if (parent) task.parent = parent;
+  if (type === 'cases') task.priorBookings = state.bookings.filter(row => row.session === session).map(row => row.id);
+  (state.theatreTasks ??= []).push(task);
+  return task;
+}
+
+function addedBookings(state, task) {
+  return state.bookings.filter(row => row.session === task.session && ['booked', 'completed'].includes(row.status) && !task.priorBookings.includes(row.id));
 }
 export const layers = {
   world: '現場', legacy: 'EPR / Roster', connection: 'Data Connection', pipeline: 'Pipeline', dataset: 'Datasets',
@@ -329,7 +347,7 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
       requireRule(request, '臨床レビューが必要です');
       requireRule(!state.bookings.some(b => b.pathway === path.sourceId && ['booked', 'completed'].includes(b.status)), '同一経路は予約済みです');
       const booking = { id: randomUUID(), pathway: path.sourceId, patient: path.patient, session: session.id, minutes: path.minutes,
-        overnight: path.overnight, status: 'booked', actor: role, request:request.id };
+        overnight: path.overnight, status: 'booked', actor: role, request:request.id, trace:traceId };
       request.session = session.id;
       request.status = 'booked';
       request.resolvedBy = role;
@@ -359,6 +377,42 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
       state.review[id][session.review] = { role, clock: state.clock, issues: session.issues };
       emit('operations', 'Theatre Actions · レビューを記録', state.review[id][session.review]);
       break;
+    case 'createTheatreTask': {
+      requireRule(session && session.id === id && session.leadDays >= 0 && session.leadDays <= 84, '今後12週間の手術セッションを選択してください');
+      const task = newTheatreTask(state, id, command, role, traceId);
+      output.result = { task:task.id };
+      emit('operations', 'Theatre Actions · 手術枠の課題を作成', { id:task.id, session:id, type:task.type, assignee:task.assignee });
+      break;
+    }
+    case 'updateTheatreTask': {
+      const task = state.theatreTasks?.find(row => row.id === id);
+      requireRule(task?.status === 'open', '未処理の手術枠の課題を選択してください');
+      const assigned = role === task.assignee || role === 'manager';
+      emit('permission', '手術枠の課題の担当を確認', { id, role, assignee:task.assignee, allowed:assigned });
+      requireRule(assigned, '課題の担当または運用管理者に操作を依頼してください', 403);
+      const { operation, comment } = command;
+      requireRule(['comment', 'resolve', 'dismiss', 'followup'].includes(operation), '課題に行う操作を選択してください', 400);
+      requireRule(typeof comment === 'string' && comment.length <= 500 && comment.trim(), '対応内容を500文字以内で入力してください', 400);
+      if (operation === 'resolve' && task.type === 'cases') {
+        const booking = addedBookings(state, task).find(row => row.id === command.booking);
+        requireRule(booking, 'この課題の作成後に確定した予約を選択してください');
+        task.booking = booking.id;
+        emit('writeback', '追加した症例を予約台帳で確認', { id:booking.id, pathway:booking.pathway, session:task.session, sourceTrace:booking.trace });
+      }
+      if (operation === 'followup') {
+        requireRule(command.followup && typeof command.followup === 'object', 'フォローアップの内容を入力してください', 400);
+        const followup = newTheatreTask(state, task.session, command.followup, role, traceId, id);
+        task.followup = followup.id;
+        output.result = { task:followup.id };
+      }
+      const sourceTrace = task.lastTrace;
+      task.status = { comment:'open', resolve:'resolved', dismiss:'dismissed', followup:'handedOff' }[operation];
+      task.lastTrace = traceId;
+      task.history.push({ role, operation, date:dateAt(state.clock), comment:comment.trim(), trace:traceId });
+      emit('operations', 'Theatre Actions · 手術枠の課題を更新',
+        { id, session:task.session, before:'open', after:task.status, followup:task.followup, sourceTrace });
+      break;
+    }
     case 'offerTheatre': {
       const record = state.raw.sessions.find(row => row.id === id);
       requireRule(canOffer(state, record), '今後12週間の予約のないセッションを選択してください');
@@ -473,6 +527,7 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
       requireRule(snapshot, '保存済み実験が見つかりません', 404);
       Object.assign(state, snapshot);
       state.offers = snapshot.offers ?? [];
+      state.theatreTasks = snapshot.theatreTasks ?? [];
       emit('governance', '実験スナップショットを復元', { name: id });
       break;
     }
@@ -522,7 +577,8 @@ export class Lab {
     const output = {};
     const result = this.transact(command.kind, role, (state, emit, traceId) => {
       requireRule(command.revision === this.revision, '他の操作が反映されました。最新状態からやり直してください');
-      if (['alert','requestChange','apply','review','book','declineRequest','theatreReview','offerTheatre','approveTheatre','applyTheatre','dismissTheatre','cancel','complete'].includes(command.kind)) {
+      if (['alert','requestChange','apply','review','book','declineRequest','theatreReview','createTheatreTask','updateTheatreTask',
+        'offerTheatre','approveTheatre','applyTheatre','dismissTheatre','cancel','complete'].includes(command.kind)) {
         emit('action', 'Actionの適用条件を評価', { kind: command.kind, id: command.id, session: command.session });
       }
       const view = applyCommand(state, this.view, command, role, emit, this, traceId, output);
@@ -644,10 +700,13 @@ export class Lab {
         break;
       case 'theatreActions':
         rows = [
+          ...(state.theatreTasks ?? []).slice().reverse().map(({ id, session, type, status, assignee, initiatedOn }) =>
+            ({ id, session, type:theatreTaskTypes[type], status, assignee, role:roleLabels[assignee], initiatedOn, kind:'task',
+              selectionLabel:`${session} ${theatreTaskTypes[type]}を開く` })),
           ...(state.offers ?? []).slice().reverse().map(offer => ({ ...offer, type:'振替依頼', role:offer.actor, kind:'offer' })),
           ...Object.entries(state.review).flatMap(([session, reviews]) => Object.entries(reviews)
             .map(([week, entry]) => ({ id:session + '-' + week, session, week, type:'6-4-2レビュー', ...entry }))),
-        ];
+        ].filter(row => filter !== 'assigned' || row.kind === 'task' && row.status === 'open' && row.assignee === query.get('role'));
         break;
       case 'traces': {
         const onlyFailed = filter === 'failure';
@@ -665,6 +724,13 @@ export class Lab {
   }
 
   detail(kind, id) {
+    if (kind === 'theatre-task') {
+      const task = this.state.theatreTasks?.find(row => row.id === id);
+      if (!task) return null;
+      const bookings = task.type !== 'cases' ? [] : addedBookings(this.state, task);
+      const linked = task.booking && this.state.bookings.find(row => row.id === task.booking);
+      return { ...task, bookedPathway:linked?.pathway, bookings:bookings.map(({ id, pathway }) => ({ id, pathway })) };
+    }
     if (kind === 'offer') {
       const offer = this.state.offers?.find(row => row.id === id);
       if (!offer) return null;
@@ -690,6 +756,8 @@ export class Lab {
       const s = this.view.sessions.find(row => row.id === id);
       return s && { ...s, canOffer:canOffer(this.state, s) && !s.offer, suggested:suggest(this.view.pathways, s, this.state),
         reviews: this.state.review[id] ?? {}, bookings: this.state.bookings.filter(b => b.session === id),
+        tasks: (this.state.theatreTasks ?? []).filter(row => row.session === id)
+          .map(({ id, type, status }) => ({ id, type, status })),
         requests: this.state.requests.filter(r => r.session === id).map(r => this.requestView(r)) };
     }
     const row = this.view.pathways.find(p => p.id === id);
