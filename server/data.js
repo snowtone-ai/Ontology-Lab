@@ -64,7 +64,7 @@ export function cohort(seed = 642, size = 4200) {
       slot: i % 2 ? 'PM' : 'AM', theatre: theatre.id, bedGroup: beds[i % beds.length].id,
       specialty, rosterKey: member.rosterKey, minutes: i % 5 ? 240 : 210 };
   });
-  return { patients, epr, preop, staff, theatres, beds, sessions };
+  return { patients, epr, preop, staff, staffLeave:[], theatres, beds, sessions };
 }
 
 export function initialState(seed, size) {
@@ -79,7 +79,8 @@ export const sources = {
   epr: { name: 'EPR · Inpatient PTL', owner: 'Elective access team', cadence: '15分（Lab）', key: 'row / id / MRN', },
   patients: { name: 'Patient identity crosswalk', owner: 'Information quality', cadence: '日次（Lab）', key: 'id / mrn / preopId' },
   preop: { name: 'Pre-op assessment', owner: 'POA nursing', cadence: '30分（Lab）', key: 'row / pathway / POA ID' },
-  staff: { name: 'Staff roster & leave', owner: 'Theatre workforce', cadence: '15分（Lab）', key: 'id / rosterKey' },
+  staff: { name: 'Staff roster', owner: 'Theatre workforce', cadence: '15分（Lab）', key: 'id / rosterKey' },
+  staffLeave: { name: 'Staff absence diary', owner: 'Theatre workforce', cadence: '変更時（Lab）', key: 'id / care_professional_id' },
   theatres: { name: 'Theatre equipment', owner: 'Theatre operations', cadence: '変更時（Lab）', key: 'id' },
   beds: { name: 'Bed capacity', owner: 'Site operations', cadence: 'シフト時（Lab）', key: 'id' },
   sessions: { name: 'Theatre planning workbook', owner: 'Booking office', cadence: '日次（Lab）', key: 'id / rosterKey / theatre' },

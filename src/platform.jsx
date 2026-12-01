@@ -85,18 +85,18 @@ function Pipeline({ ctx }) {
   const preview = useApi('pipeline?stage=' + stage, ctx.version);
   const nodes = [
     [['input','EPR input','database'], ['canonical','Resolve Pathway rows','filter'], ['identity','Join Pre-op / Patient','link'], ['output','Pathway output','cube']],
-    [['preop','Pre-op input','database'], ['roster','Staff roster','database'], ['theatre','Theatre Sessions','cube']],
+    [['preop','Pre-op input','database'], ['roster','Staff roster','database'], ['staffLeave','Staff absence diary','database'], ['theatre','Theatre Sessions','cube']],
   ];
   const labels = Object.fromEntries(nodes.flat().map(([id, label]) => [id,label]));
   return <section className="panel detail"><div className="section-title"><h2>Inpatients source integration</h2>
     <Button intent="primary" icon="play" onClick={() => ctx.act({ kind:'run' })}>実行して取込</Button></div>
     <div className="trace-canvas pipeline-canvas" aria-label="パイプラインの処理ノード">
       {nodes.map((group, i) => <div className="trace-nodes" key={i}>{group.map(([key,title,icon], index) =>
-        <div className="trace-unit" key={key}>{index > 0 && (i === 0 || index === 2) && <span className="edge"><Icon icon="arrow-right" /></span>}
+        <div className="trace-unit" key={key}>{index > 0 && (i === 0 || key === 'theatre') && <span className="edge"><Icon icon="arrow-right" /></span>}
           <button type="button" aria-pressed={stage === key} className={'node ' + (stage === key ? 'current' : '')}
             onClick={() => setStage(key)}><Icon icon={icon} /><span>{title}</span>
             {key === 'preop' && <small>Join Pre-op / Patient へ入力</small>}
-            {key === 'theatre' && <small>Roster · Theatre · Beds</small>}
+            {key === 'theatre' && <small>Roster · Absence · Theatre · Beds</small>}
           </button></div>)}</div>)}
     </div>
     <div className="section-title"><h3>{labels[stage]} · データプレビュー</h3><Tag minimal>{preview.data ? preview.data.count.toLocaleString() + '行 · ' + preview.data.feed : '読込中'}</Tag></div>

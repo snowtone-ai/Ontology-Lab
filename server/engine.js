@@ -192,7 +192,8 @@ function sync(state, emit) {
     emit('writeback', '手術台帳から振替の反映を照合', { id:offer.id, session:offer.session, before:'applied', after:'confirmed', sourceTrace:offer.lastTrace });
   }
   const view = build(state);
-  emit('pipeline', '行の選択・ID照合・Pre-op 期限評価', { input: state.feed.raw.epr.length, design: state.design });
+  emit('pipeline', '行の選択・ID照合・評価期限と勤務の照合', {
+    input: state.feed.raw.epr.length, staffLeave:state.feed.raw.staffLeave?.length ?? 0, design: state.design });
   emit('dataset', '正規化済みデータセット更新', view.counts);
   emit('ontology', 'Object と Link の再構築', { pathways: view.pathways.length, sessions: view.sessions.length, alerts: view.alerts.length });
   traceRegisteredOntology(state, view, emit);
@@ -205,6 +206,24 @@ function scenario(state, command, emit) {
   state.scenarios ??= {};
   const key = type + '/' + (id ?? '');
   const active = Object.hasOwn(state.scenarios, key);
+  if (type === 'leave') {
+    const { date, start, end, status } = command;
+    requireRule(state.raw.staff.some(member => member.id === id), 'スタッフを指定してください', 404);
+    const time = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
+    requireRule(typeof date === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date) &&
+      Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date &&
+      typeof start === 'string' && typeof end === 'string' && time.test(start) && time.test(end) && start < end &&
+      ['requested', 'confirmed'].includes(status), '有効な日付・開始終了時刻・休暇の状態を指定してください', 400);
+    state.raw.staffLeave ??= [];
+    const leaveId = ['LEAVE', id, date, start, end].join('_');
+    const before = state.raw.staffLeave.find(row => row.id === leaveId) ?? null;
+    const after = value ? { id:leaveId, care_professional_id:id, date_of_leave:date, leave_start_time:date + 'T' + start,
+      leave_end_time:date + 'T' + end, leave_state:status, notes:'Lab scenario' } : null;
+    state.raw.staffLeave = state.raw.staffLeave.filter(row => row.id !== leaveId);
+    if (after) state.raw.staffLeave.push(after);
+    emit('legacy', '職員の休暇台帳 · 次の取込待ち', { before, after });
+    return;
+  }
   if (type === 'delay') {
     const before = state.design.automation;
     if (value && !active) state.scenarios[key] = before;
@@ -797,11 +816,13 @@ export class Lab {
       const view = applyCommand(state, this.view, command, role, emit, this, traceId, output);
       if (['run', 'advance'].includes(command.kind)) {
         const before = new Map(this.view.sessions.map(session => [session.id, session]));
-        const allocation = ({ availability, beds, staff, specialty, offer }) => ({ availability, beds, staff, specialty, offer:offer?.status ?? null });
+        const allocation = ({ availability, beds, staff, specialty, offer, consultantLeave }) =>
+          ({ availability, beds, staff, specialty, offer:offer?.status ?? null, leave:consultantLeave?.id ?? null });
         const changes = view.sessions.flatMap(session => {
           const prior = before.get(session.id);
           return prior && (prior.availability !== session.availability || prior.beds !== session.beds ||
-            prior.staff !== session.staff || prior.specialty !== session.specialty || prior.offer?.status !== session.offer?.status) ?
+            prior.staff !== session.staff || prior.specialty !== session.specialty || prior.offer?.status !== session.offer?.status ||
+            prior.consultantLeave?.id !== session.consultantLeave?.id) ?
             [{ id:session.id, before:allocation(prior), after:allocation(session) }] : [];
         });
         if (changes.length) emit('operations', '影響を受けた手術セッション', changes);
@@ -864,7 +885,7 @@ export class Lab {
       seed: state.seed, size: state.size, design: state.design, defaults: initialDesign, preferences: state.preferences, roles: roleLabels,
       counts: view.counts, kpis: metrics(view, state), project: state.project, folders: state.folders ?? {},
       snapshots: this.db.prepare('SELECT name FROM snapshot ORDER BY name').all().map(s => s.name),
-      stages: Object.fromEntries(Object.keys(sources).map(table => [table, { ...sources[table], rows: state.raw[table].length }])),
+      stages: Object.fromEntries(Object.keys(sources).map(table => [table, { ...sources[table], rows: state.raw[table]?.length ?? 0 }])),
       availableRoles: { ...grants, review: Object.keys(roleLabels).filter(role => canReview(role, state.design)) },
       sets: state.sets, reminders: state.reminders, objectTypes:state.objectTypes ?? [], linkTypes:state.linkTypes ?? [], ontologySources,
       actionTypes:state.actionTypes ?? [], workshopModules:state.workshopModules ?? [], layers };
@@ -1078,7 +1099,7 @@ export class Lab {
 
   exportSource(table) {
     if (!Object.hasOwn(sources, table)) return null;
-    const rows = this.state.raw[table];
+    const rows = this.state.raw[table] ?? [];
     const columns = [...new Set(rows.flatMap(Object.keys))];
     const cell = value => '"' + String(value ?? '').replaceAll('"', '""') + '"';
     return '\uFEFF' + [columns.map(cell).join(','), ...rows.map(row => columns.map(key => cell(row[key])).join(','))].join('\r\n');
@@ -1091,6 +1112,7 @@ export class Lab {
       input: () => raw.epr,
       preop: () => raw.preop,
       roster: () => raw.staff,
+      staffLeave: () => raw.staffLeave ?? [],
       canonical: () => {
         const source = new Map(raw.epr.map(row => [row.row, row]));
         return paths.map(path => source.get(path.sourceRow));

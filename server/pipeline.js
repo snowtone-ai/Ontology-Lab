@@ -1,4 +1,5 @@
 import { dateAt, initialDesign } from './data.js';
+import { staffAvailability } from './roster.js';
 import { activeOffer } from './theatre.js';
 
 export function currentRows(rows) {
@@ -61,6 +62,7 @@ export function build(state, design = state.design) {
     }
   }
   const staff = new Map(raw.staff.map(s => [s.rosterKey, s]));
+  const leaveByStaff = Map.groupBy(raw.staffLeave ?? [], row => row.care_professional_id);
   const theatres = new Map(raw.theatres.map(r => [r.id, r]));
   const beds = new Map(raw.beds.map(b => [b.id, b]));
   const bySession = Map.groupBy(state.bookings.filter(b => b.status === 'booked'), b => b.session);
@@ -74,13 +76,15 @@ export function build(state, design = state.design) {
     const usedBeds = reservedBeds.get(s.id)?.length ?? 0;
     const planned = bookings.reduce((sum, b) => sum + b.minutes, 0);
     const start = s.day - state.clock;
-    const availability = Boolean(surgeon?.available && room?.working);
+    const staffing = staffAvailability(surgeon, s, leaveByStaff.get(surgeon?.id));
+    const availability = Boolean(staffing.available && room?.working);
     const offer = offers.get(s.id);
     return { ...s, date: dateAt(s.day), leadDays:start, staff:surgeon?.id ?? null, availability, site:room?.site ?? null, offer,
-      allocationStatus:offer ? 'On Offer' : s.status ?? 'Active',
+      allocationStatus:offer ? 'On Offer' : s.status ?? 'Active', consultantLeave:staffing.leave ?? null,
       equipment: room?.equipment ?? [], beds: bedGroup?.capacity ?? 0, booked: bookings.length, planned,
       usedBeds, review: start < 0 ? null : start <= 14 ? 2 : start <= 28 ? 4 : start <= 42 ? 6 : null,
-      issues: [!surgeon?.available && '担当医不在', !room?.working && '設備停止', room?.working && !bedGroup?.capacity && '病床在庫なし',
+      issues: [!staffing.available && (staffing.leave ? '担当医がこの時間帯に不在' : '担当医不在'),
+        !room?.working && '設備停止', room?.working && !bedGroup?.capacity && '病床在庫なし',
         usedBeds > (bedGroup?.capacity ?? 0) && '入院予約数が病床枠を超過',
         start >= 0 && start <= 42 && planned < s.minutes * .65 && '利用時間が少ない'].filter(Boolean) };
   });

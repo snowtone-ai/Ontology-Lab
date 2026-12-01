@@ -11,7 +11,7 @@ export function ontologyRows(state, view, source) {
   if (!Object.hasOwn(ontologySources, source)) return [];
   if (source === 'canonicalPathways') return view.pathways;
   if (source === 'theatreObjects') return view.sessions;
-  return (state.feed?.raw ?? state.raw)[source];
+  return (state.feed?.raw ?? state.raw)[source] ?? [];
 }
 
 export function ontologyColumns(rows) {

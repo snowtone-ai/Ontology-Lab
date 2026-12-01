@@ -66,6 +66,10 @@ function DiaryDetail({ id, ctx }) {
     <dl className="facts">
       <div><dt>拠点</dt><dd>{session.site ?? '未照合'}</dd></div>
       <div><dt>担当医</dt><dd>{session.staff ?? '未照合'}</dd></div>
+      {session.consultantLeave && <div><dt>確定した担当医の休暇</dt><dd>
+        {session.consultantLeave.leave_start_time.slice(11)}–{session.consultantLeave.leave_end_time.slice(11)}
+        {' '}<Button variant="minimal" size="small" icon="database"
+          onClick={() => ctx.navigate('data', 'staffLeave', session.consultantLeave.id)}>元の休暇行</Button></dd></div>}
       <div><dt>予約時間</dt><dd>{session.planned}/{session.minutes}分</dd></div>
       <div><dt>取込済みの注意事項</dt><dd>{session.issues.join(' / ') || '—'}</dd></div>
     </dl>
