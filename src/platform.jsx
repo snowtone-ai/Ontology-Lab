@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Button, Callout, HTMLSelect, Icon, InputGroup, Tag } from '@blueprintjs/core';
+import { ActionTypeManager, ObjectActions } from './action-types.jsx';
 import { Comparison } from './discovery.jsx';
 import { evidence, products } from './evidence.js';
 import { PathwayDetail } from './operations.jsx';
@@ -162,6 +163,7 @@ function Objects({ ctx }) {
   </section>
   {builtIn && <section className="panel detail">
     {type === 'pathways' ? <><PathwayDetail id={id} ctx={ctx} />
+      <ObjectActions key={id} id={id} ctx={ctx} />
       <div className="actions"><InputGroup aria-label="Object Set名" placeholder="Object Set名" maxLength={40} value={name} onChange={e => setName(e.target.value)} />
         <Button icon="floppy-disk" disabled={!name.trim()} onClick={() => ctx.act({ kind:'set', name, filter })}>条件を保存</Button></div>
       <div className="actions">{Object.entries(ctx.summary.sets).map(([name, value]) => <Button key={name} onClick={() => setFilter(value)}>{name}</Button>)}</div>
@@ -173,7 +175,7 @@ function Functions({ ctx }) {
   const [session, setSession] = useState('L-001');
   const [id, setId] = useState('RTT-00001');
   const [result, setResult] = useState(null);
-  return <section className="panel detail">
+  return <div className="stack"><section className="panel detail">
     <h2>CheckBookingEligibility</h2><p>予約確定で使用する制約判定を、Object IDを指定して呼び出します。</p>
     <div className="setting-grid"><label className="field">TheatreSession ID<InputGroup value={session} onChange={e => setSession(e.target.value)} /></label>
       <label className="field">Pathway ID<InputGroup value={id} onChange={e => setId(e.target.value)} /></label></div>
@@ -192,7 +194,7 @@ function Functions({ ctx }) {
     ]} columns={[[ 'label','Action Type' ],['policy','実行権限'],['trigger','適用条件']]} />
     <div className="actions"><Button onClick={() => ctx.navigate('operations')}>業務アプリで実行</Button>
       <Button onClick={() => ctx.navigate('explorer')}>Action Log</Button></div>
-  </section>;
+  </section><ActionTypeManager ctx={ctx} /></div>;
 }
 
 function AI({ ctx }) {

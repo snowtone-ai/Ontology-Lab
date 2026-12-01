@@ -248,7 +248,8 @@ test('assigns a theatre task, hands it off, and resolves it against a booked cas
   await expect(page.getByRole('heading', { name:'関連トレース' })).toBeVisible();
 });
 
-test('rejects a duplicate key, registers object types and follows a foreign-key link in both directions', async ({ page }, testInfo) => {
+test('repairs a foreign-key link and uses it in a Workshop Action through EPR reconciliation', async ({ page }, testInfo) => {
+  test.setTimeout(60000);
   await page.goto('/#platform/ontology');
   const add = page.getByRole('button', { name:'Object Typeを作成', exact:true });
   await expect(add).toBeDisabled();
@@ -306,6 +307,44 @@ test('rejects a duplicate key, registers object types and follows a foreign-key 
   await page.getByRole('button', { name:'元データを開く' }).click();
   const source = page.getByRole('complementary').filter({ has:page.getByRole('heading', { name:'元レコード' }) });
   await expect(source.locator('pre')).toContainText('"row": "RTT-00007-OLD"');
+  await page.goto('/#platform/functions');
+  await page.getByRole('button', { name:'Action Type を作成', exact:true }).click();
+  const action = page.getByRole('dialog', { name:'Action Type を作成' });
+  await action.getByLabel('表示名', { exact:true }).fill('予約可能日を7日後に設定');
+  await action.getByLabel('API名', { exact:true }).fill('deferBooking');
+  await action.getByLabel('対象 Object と Link').selectOption('PathwayHistory:currentPathway');
+  await action.getByText('有効な Pre-op が必要', { exact:true }).click();
+  await action.getByRole('button', { name:'Action Type を保存' }).click();
+  await expect(action).toBeHidden();
+  await page.goto('/#platform/workshop');
+  await page.getByRole('button', { name:'モジュールを作成', exact:true }).click();
+  const module = page.getByRole('dialog', { name:'Workshop モジュールを作成' });
+  await module.getByLabel('モジュール名').fill('経路履歴から可用日を確認');
+  await module.getByLabel('Object Type', { exact:true }).selectOption('type:PathwayHistory');
+  await module.getByLabel('選択した Object への Action').selectOption({ label:'予約可能日を7日後に設定' });
+  await module.getByRole('button', { name:'下書きを保存' }).click();
+  await expect(module).toBeHidden();
+  const row = page.getByRole('row').filter({ hasText:'経路履歴から可用日を確認' });
+  await row.getByRole('button', { name:'ローカル公開' }).click();
+  await row.getByRole('button', { name:'公開版を開く' }).click();
+  await page.getByRole('searchbox', { name:'モジュールの Object を検索' }).fill('RTT-00007-OLD');
+  await page.getByRole('button', { name:'主キー RTT-00007-OLD', exact:true }).click();
+  const execute = page.getByRole('button', { name:'予約可能日を7日後に設定' });
+  await expect(execute).toBeDisabled();
+  await role(page, 'clinician');
+  await execute.click();
+  await expect(page.getByRole('dialog').getByText('RTT-00007', { exact:true })).toBeVisible();
+  await page.screenshot({ path:testInfo.outputPath('linked-action.png'), fullPage:true, animations:'disabled' });
+  await page.getByRole('button', { name:'Action を実行' }).click();
+  await expect(page).toHaveURL(/#operations\/writeback\//);
+  const changeLog = page.getByRole('complementary', { name:'業務詳細' });
+  await expect(changeLog.getByRole('heading', { name:'RTT-00007', exact:true })).toBeVisible();
+  await role(page, 'quality');
+  await changeLog.getByRole('button', { name:'EPRに適用' }).click();
+  await expect(changeLog.locator('pre')).toContainText('"status": "applied"');
+  await role(page, 'fde');
+  await changeLog.getByRole('button', { name:'再取込して照合' }).click();
+  await expect(changeLog.locator('pre')).toContainText('"status": "confirmed"');
 });
 
 test('publishes a Workshop module and submits a real booking request from its selected object', async ({ page }, testInfo) => {
@@ -315,24 +354,25 @@ test('publishes a Workshop module and submits a real booking request from its se
   await role(page, 'fde');
   await newModule.click();
   const dialog = page.getByRole('dialog', { name:'Workshop モジュールを作成' });
-  await dialog.getByLabel('モジュール名').fill('整形外科の予約確認');
+  await dialog.getByLabel('モジュール名').fill('待機経路の予約確認');
   await dialog.getByLabel('集合フィルター', { exact:true }).selectOption('waiting');
   await dialog.getByLabel('選択した Object への Action').selectOption('review');
   await dialog.getByRole('button', { name:'下書きを保存' }).click();
   await expect(dialog).toBeHidden();
-  await page.getByRole('button', { name:'プレビュー', exact:true }).click();
+  const moduleRow = page.getByRole('row').filter({ hasText:'待機経路の予約確認' });
+  await moduleRow.getByRole('button', { name:'プレビュー', exact:true }).click();
   await expect(page.getByText('下書きプレビュー', { exact:true })).toBeVisible();
   const findObject = async () => {
-    await page.getByRole('searchbox', { name:'モジュールの Object を検索' }).fill('RTT-00007');
-    await page.getByRole('button', { name:'経路ID RTT-00007', exact:true }).click();
-    await expect(page.getByRole('region', { name:'選択した Object' }).getByRole('heading', { name:'RTT-00007', exact:true })).toBeVisible();
+    await page.getByRole('searchbox', { name:'モジュールの Object を検索' }).fill('RTT-00002');
+    await page.getByRole('button', { name:'経路ID RTT-00002', exact:true }).click();
+    await expect(page.getByRole('region', { name:'選択した Object' }).getByRole('heading', { name:'RTT-00002', exact:true })).toBeVisible();
     await expect(page.getByText('1件', { exact:true })).toBeVisible();
   };
   await findObject();
   await expect(page.getByRole('button', { name:'予約依頼を作成', exact:true })).toHaveCount(0);
   await page.getByRole('button', { name:'Workshopへ戻る' }).click();
-  await page.getByRole('button', { name:'ローカル公開', exact:true }).click();
-  await page.getByRole('button', { name:'公開版を開く', exact:true }).click();
+  await moduleRow.getByRole('button', { name:'ローカル公開', exact:true }).click();
+  await moduleRow.getByRole('button', { name:'公開版を開く', exact:true }).click();
   await expect(page.getByText('公開版 1', { exact:true })).toBeVisible();
   await page.reload();
   await findObject();

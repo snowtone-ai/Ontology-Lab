@@ -331,9 +331,9 @@ export function Operations({ ctx }) {
           }} />}
         <PagedTable key={'table/' + modeTab} route={isPoa ? 'pathways' : modeTab} query={query} version={ctx.version}
           columns={order.map(id => columnChoices.find(([key]) => key === id)).filter(Boolean)}
-          selected={isSessions ? sessionId : isRequests || isOffers || isTheatre ? ctx.target ?? selectedId : selectedId}
+          selected={isSessions ? sessionId : isRequests || isOffers || isTheatre || isWrites ? ctx.target : selectedId}
           onSelect={row => {
-            if (isRequests || isOffers || isSessions) ctx.navigate('operations', modeTab, row.id);
+            if (isRequests || isOffers || isSessions || isWrites) ctx.navigate('operations', modeTab, row.id);
             else if (isTheatre && row.kind === 'offer') ctx.navigate('operations', 'offers', row.id);
             else if (isTheatre && row.kind === 'task') ctx.navigate('operations', modeTab, row.id);
             else if (isTheatre) ctx.navigate('operations', 'sessions', row.session);
@@ -355,7 +355,7 @@ export function Operations({ ctx }) {
               <Button onClick={() => ctx.act({ kind: 'alert', id: selected.pathway, outcome: 'priority', priority })}>優先度変更を申請</Button>
             </div>
           </> : <div className="empty muted">アラートを選択してください。</div> :
-          isWrites ? <WriteDetail selection={selected} ctx={ctx} /> :
+          isWrites ? <WriteDetail id={ctx.target} ctx={ctx} /> :
           isRequests ? <RequestDetail key={ctx.target} id={ctx.target} ctx={ctx} /> :
           isOffers ? <OfferDetail key={ctx.target} id={ctx.target} ctx={ctx} /> :
           isTheatre ? ctx.target ? <TaskDetail key={ctx.target} id={ctx.target} ctx={ctx} /> :
@@ -400,13 +400,15 @@ function RequestDetail({ id, ctx }) {
   </>;
 }
 
-function WriteDetail({ selection, ctx }) {
-  const path = useApi(selection ? 'writeback?q=' + selection.id : null, ctx.version);
-  if (!selection) return <div className="empty muted">処理する変更申請を選択してください。</div>;
-  const row = path.data?.rows?.[0] ?? selection;
+function WriteDetail({ id, ctx }) {
+  const { data, error } = useApi(id ? 'writeback?q=' + encodeURIComponent(id) : null, ctx.version);
+  if (!id) return <div className="empty muted">処理する変更申請を選択してください。</div>;
+  if (!data) return <Loading error={error} />;
+  const row = data.rows.find(item => item.id === id);
+  if (!row) return <div className="empty muted">変更申請が見つかりません。</div>;
   return <>
     <h2>{row.pathway}</h2><Status value={row.status} />
-    <p className="muted">品質担当が元システムで更新した後、次の取込が反映を照合します。</p>
+    <p className="muted">{row.reason ? row.reason + '。現行の経路から変更を申請し直せます。' : '品質担当が元システムで更新した後、次の取込が反映を照合します。'}</p>
     <Json value={row} /><div className="actions">
       <Button icon="edit" disabled={row.status !== 'requested' || ctx.busy} onClick={() => ctx.act({ kind: 'apply', id: row.id })}>EPRに適用</Button>
       <Button icon="cloud-download" disabled={ctx.busy} onClick={() => ctx.act({ kind: 'run' })}>再取込して照合</Button>

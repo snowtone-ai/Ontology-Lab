@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Button, Dialog, DialogBody, DialogFooter, HTMLSelect, InputGroup } from '@blueprintjs/core';
+import { ObjectActions } from './action-types.jsx';
 import { DataTable, EvidenceButton, Json, Loading, PagedTable, useApi } from './ui.jsx';
 
 export function ObjectTypeCreator({ ctx }) {
@@ -162,6 +163,7 @@ export function RegisteredObjects({ definition, ctx, initialId = null }) {
         <Json value={row.properties} />
         <Button icon="database" onClick={() => ctx.navigate(row.origin.mode, row.origin.tab, row.origin.id)}>元データを開く</Button>
         {links.length > 0 && <><h4>関連 Object</h4>{links.map(link => <RelatedObjects key={link.apiName} link={link} ctx={ctx} />)}</>}
+        <ObjectActions key={row.id} id={row.id} source={definition.apiName} ctx={ctx} />
       </> : <Loading error={detail.error} />}
     </div>}
   </>;

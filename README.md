@@ -26,6 +26,7 @@ npm.cmd start
 6. **PLATFORM / Ontology Manager** で FDE として Object Type を作ります。EPRの `id` を主キーにすると旧行との重複が検出されます。`row` を主キー、`id` をタイトルにして登録すると、Object Explorer から各入力行までたどれます。
 7. Pipelineの `Pathway output` から `sourceId` を主キーにした型を作ります。Link Type で EPR履歴の `id` をその主キーに結ぶと、履歴行から現在の経路へ進み、そこからすべての履歴行に戻れます。照合する列を `priority` に変えると未照合件数が表示され、編集前後の設定は Trace に残ります。
 8. **PLATFORM / Workshop** でモジュールを作り、待機中の Pathway、件数カード、選択行に対する臨床レビューを設定します。下書きはプレビューできます。ローカル公開版で臨床担当が予約依頼を作成すると、通常の Scheduling Requests に追加されます。
+9. **PLATFORM / Functions & Action Types** で、Pathway または Pathway を指す登録済みの Link を対象に、実行ルールと提出ロールを設定できます。Object Explorer または公開した Workshop の選択行から対象経路を確認します。予約可能日を変更するルールは Change Log に申請を作り、品質担当によるEPR適用とFDEによる次の取込で確定します。
 
 **枠が未定の場合**は、待機リストから臨床担当で予約依頼を作成できます。希望セッションを空欄にして送ると、予約担当が Scheduling Requests で現在の条件に合う枠を選びます。依頼時の理由・コメントと実際の確定枠は依頼詳細から、依頼と確定の関連は Trace から確認できます。
 

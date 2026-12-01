@@ -96,6 +96,10 @@ server.on('request', async (request, response) => {
         return response.end(csv);
       }
       if (route === 'pipeline') return send(response, lab.preview(url.searchParams.get('stage')));
+      if (route === 'action-preview') {
+        const { searchParams: query } = url;
+        return send(response, lab.actionPreview(query.get('action'), query.get('version'), query.get('id')));
+      }
       if (route === 'ontology-columns') {
         const columns = lab.objectTypeColumns(url.searchParams.get('source'));
         return columns ? send(response, columns) : send(response, { error:'データセットが見つかりません' }, 404);

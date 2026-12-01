@@ -142,6 +142,16 @@ test('writeback has requested, applied, and feed-confirmed lifecycle plus revers
       assert.deepEqual(lab.detail('pathway', withHistory).source.find(row => row.row.endsWith('-OLD')), historical);
       assert.equal(lab.detail('pathway', withHistory).priority, 'P2');
     }
+    const obsoleteTarget = 'RTT-00334';
+    const changeRequest = { kind:'requestChange', id:obsoleteTarget, change:'availability', days:14 };
+    const original = mutate(lab, 'scheduler', changeRequest);
+    mutate(lab, 'fde', { kind:'edit', table:'epr', id:obsoleteTarget + '-OLD', value:'P2' });
+    mutate(lab, 'quality', { kind:'apply', id:original.result.writeback }, 409);
+    const reconciliation = mutate(lab, 'fde', { kind:'run' });
+    assert.equal(lab.state.writeback.find(row => row.id === original.result.writeback).status, 'obsolete');
+    assert.ok(lab.detail('trace', reconciliation.trace).related.includes(original.trace));
+    const retry = mutate(lab, 'scheduler', changeRequest).result.writeback;
+    assert.equal(lab.state.writeback.find(row => row.id === retry).sourceRow, obsoleteTarget + '-OLD');
   } finally {
     lab.db.close();
   }
@@ -260,10 +270,11 @@ test('builds object and link types from datasets and audits invalid and restored
     const old = lab.customObjects('PathwayHistory', 'RTT-00007-OLD', query);
     assert.equal(old.title, 'RTT-00007');
     assert.deepEqual(old.origin, { mode:'data', tab:'epr', id:'RTT-00007-OLD' });
-    mutate(lab, 'fde', { kind:'edit', table:'epr', id:'RTT-00007-OLD', value:'P2' });
-    assert.equal(lab.customObjects('PathwayHistory', old.id, query).properties.priority, 'P4');
+    const edited = 'RTT-00116-OLD';
+    mutate(lab, 'fde', { kind:'edit', table:'epr', id:edited, value:'P2' });
+    assert.equal(lab.customObjects('PathwayHistory', edited, query).properties.priority, 'P4');
     const imported = mutate(lab, 'fde', { kind:'run' });
-    assert.equal(lab.customObjects('PathwayHistory', old.id, query).properties.priority, 'P2');
+    assert.equal(lab.customObjects('PathwayHistory', edited, query).properties.priority, 'P2');
     assert.equal(lab.detail('trace', imported.trace).events.find(event => event.title === '登録した型の主キーを再評価').detail[0].indexed, 4239);
     mutate(lab, 'fde', { ...command, apiName:'CanonicalCase', source:'canonicalPathways', key:'sourceId', properties:['id','sourceId','priority'] });
     const link = { kind:'createLinkType', source:'PathwayHistory', target:'CanonicalCase', foreignKey:'id',
@@ -272,6 +283,17 @@ test('builds object and link types from datasets and audits invalid and restored
     mutate(lab, 'fde', { ...link, foreignKey:'minutes' }, 400);
     const unmatched = mutate(lab, 'fde', { ...link, foreignKey:'priority' });
     assert.equal(unmatched.result.unmatched, 4239);
+    const config = { label:'予約時期を確認', apiName:'deferBooking', source:'PathwayHistory', link:'currentPathway', rule:'availability',
+      days:7, requireReady:true, roles:['scheduler'] };
+    mutate(lab, 'scheduler', { kind:'saveActionType', config }, 403);
+    const action = mutate(lab, 'fde', { kind:'saveActionType', config }).result;
+    const submit = { kind:'executeActionType', id:old.id, actionType:action.id, version:action.version };
+    const confirm = command => {
+      const preview = lab.actionPreview(command.actionType, command.version, command.id);
+      return { ...command, confirmedRevision:preview.revision, target:preview.target?.id };
+    };
+    assert.equal(lab.actionPreview(submit.actionType, submit.version, submit.id).target, null);
+    mutate(lab, 'scheduler', confirm(submit), 409);
     const navigate = (type, id, side) => lab.customObjects(type, id, query).links.find(group => group.apiName === side);
     assert.equal(navigate('PathwayHistory', old.id, 'currentPathway').objects.length, 0);
     mutate(lab, 'fde', link, 409);
@@ -295,8 +317,47 @@ test('builds object and link types from datasets and audits invalid and restored
     assert.deepEqual(checks.map(check => check.linked), [4239]);
     assert.equal(navigate('PathwayHistory', old.id, 'currentPathway').valid, true);
     assert.equal(lab.customObjects('CanonicalCase', null, query).total, 1);
+    const notReady = lab.view.pathways.find(path => path.canonical && path.status === 'waiting' && !path.ready);
+    mutate(lab, 'scheduler', confirm({ ...submit, id:notReady.sourceRow }), 409);
+    mutate(lab, 'clinician', submit, 403);
+    const newAction = mutate(lab, 'fde', { kind:'saveActionType', id:action.id, baseVersion:action.version, config:{ ...config, days:14 } }).result;
+    mutate(lab, 'scheduler', submit, 409);
+    const editedAction = { ...submit, version:newAction.version };
+    const previousTarget = confirm(editedAction);
+    mutate(lab, 'fde', { ...link, kind:'updateLinkType', foreignKey:'priority', original:{ source:'PathwayHistory', apiName:'currentPathway' } });
+    const changed = mutate(lab, 'scheduler', previousTarget, 409);
+    assert.match(changed.error, /確認後に状態が変わりました/);
+    mutate(lab, 'fde', { ...link, kind:'updateLinkType', original:{ source:'PathwayHistory', apiName:'currentPathway' } });
+    const currentTarget = confirm(editedAction);
+    mutate(lab, 'scheduler', { ...currentTarget, target:'RTT-00002' }, 409);
+    const draft = mutate(lab, 'fde', { kind:'workshopDraft', config:{ name:'経路履歴', source:'type:PathwayHistory', filter:'all',
+      layout:'split', detail:true, metric:true, action:action.id } }).result;
+    const publication = mutate(lab, 'fde', { kind:'workshopPublish', id:draft.id, baseDraft:draft.draftRevision });
+    mutate(lab, 'fde', { kind:'saveActionType', id:action.id, baseVersion:newAction.version,
+      config:{ ...config, source:'pathways', link:null } }, 409);
+    const scheduled = mutate(lab, 'scheduler', confirm({ ...editedAction, workshop:{ id:draft.id, revision:publication.result.revision } }));
+    const entry = lab.state.writeback.find(row => row.id === scheduled.result.writeback);
+    assert.equal(entry.pathway, 'RTT-00007');
+    assert.equal(entry.sourceRow, 'RTT-00007');
+    assert.equal(entry.changes.choiceAfter, lab.state.clock + 14);
+    assert.ok(lab.detail('trace', scheduled.trace).related.includes(newAction.version));
+    assert.ok(lab.detail('trace', scheduled.trace).related.includes(publication.trace));
+    const applied = mutate(lab, 'quality', { kind:'apply', id:entry.id });
+    assert.ok(lab.detail('trace', applied.trace).related.includes(scheduled.trace));
+    assert.equal(lab.detail('pathway', entry.pathway).status, 'waiting');
+    mutate(lab, 'fde', { kind:'run' });
+    assert.equal(lab.state.writeback.find(row => row.id === entry.id).status, 'confirmed');
+    assert.equal(lab.detail('pathway', entry.pathway).status, 'deferred');
+    const review = mutate(lab, 'fde', { kind:'saveActionType', config:{ label:'枠なしレビュー', apiName:'queueClinicalReview',
+      source:'pathways', rule:'review', roles:['clinician','scheduler'] } }).result;
+    const reviewCommand = { ...submit, id:'RTT-00004', actionType:review.id, version:review.version };
+    mutate(lab, 'scheduler', confirm(reviewCommand), 403);
+    const request = mutate(lab, 'clinician', confirm(reviewCommand)).result.request;
+    assert.equal(lab.detail('request', request).session, null);
+    assert.equal(lab.detail('request', request).pathway, reviewCommand.id);
     mutate(lab, 'fde', { kind:'restore', id:'Before types' });
     assert.deepEqual(lab.summary().linkTypes, []);
+    assert.deepEqual(lab.summary().actionTypes, []);
     assert.equal(lab.customObjects('PathwayHistory', null, query).status, 404);
   } finally {
     lab.db.close();

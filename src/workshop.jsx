@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Button, Checkbox, Dialog, DialogBody, DialogFooter, HTMLSelect, InputGroup, Tag } from '@blueprintjs/core';
+import { ObjectActions } from './action-types.jsx';
 import { PathwayDetail } from './operations.jsx';
 import { DataTable, EvidenceButton, Json, Loading, PagedTable, pathwayColumns, statusLabels, useApi } from './ui.jsx';
 
@@ -55,6 +56,10 @@ function ModuleForm({ ctx, module, close }) {
   const [error, setError] = useState('');
   const sources = [{value:'pathways',label:'Pathway'}, {value:'sessions',label:'TheatreSession'},
     ...ctx.summary.objectTypes.map(({apiName, label}) => ({value:'type:' + apiName,label}))];
+  const actions = [{value:'none',label:'なし'}];
+  if (config.source === 'pathways') actions.push({value:'review',label:'臨床レビュー・予約依頼'});
+  actions.push(...ctx.summary.actionTypes.filter(item => item.source === config.source.replace(/^type:/, ''))
+    .map(item => ({value:item.id,label:item.label})));
   return <Dialog title={module.id ? 'Workshop モジュールを編集' : 'Workshop モジュールを作成'} isOpen onClose={close}>
     <DialogBody>
       <label className="field">モジュール名<InputGroup value={config.name} maxLength={60}
@@ -78,7 +83,7 @@ function ModuleForm({ ctx, module, close }) {
           onChange={event => setConfig({ ...config, layout:event.target.value })} /></label>
       </fieldset>
       <label className="field">選択した Object への Action<HTMLSelect fill aria-label="選択した Object への Action" value={config.action}
-        disabled={config.source !== 'pathways' || !config.detail} options={[{value:'none',label:'なし'}, {value:'review',label:'臨床レビュー・予約依頼'}]}
+        disabled={actions.length === 1 || !config.detail} options={actions}
         onChange={event => setConfig({ ...config, action:event.target.value })} /></label>
       {error && <p className="detail-issue" role="status">{error}</p>}
     </DialogBody>
@@ -103,6 +108,7 @@ function WorkshopModule({ ctx, config, workshop }) {
   const detail = useApi(config.detail && selected && (type ? route + '/' + encodeURIComponent(selected) :
     config.source === 'sessions' ? 'session/' + encodeURIComponent(selected) : null), ctx.version);
   const canReview = Boolean(workshop && config.action === 'review' && ctx.summary.availableRoles.review.includes(ctx.role));
+  const configured = workshop && !['review','none'].includes(config.action);
   const row = detail.data;
   return <div className="stack">
     {config.metric && <section className="panel detail"><h3>Object Set の件数</h3>
@@ -124,6 +130,8 @@ function WorkshopModule({ ctx, config, workshop }) {
             <Button onClick={() => type ? ctx.navigate('platform','objects',`${config.source}:${selected}`) :
               ctx.navigate('operations','sessions',selected)}>Object を開く</Button>
           </> : <Loading error={detail.error} />}
+        {configured && <ObjectActions key={selected} id={type ? row?.id : selected} source={type?.apiName}
+          ctx={ctx} workshop={workshop} actionId={config.action} />}
       </section>}
     </div>
   </div>;

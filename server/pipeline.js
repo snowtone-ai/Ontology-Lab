@@ -94,6 +94,7 @@ export function build(state, design = state.design) {
 export function metrics(view, state) {
   const waiting = view.pathways.filter(p => p.canonical && ['waiting', 'deferred'].includes(p.status));
   const future = view.sessions.filter(s => s.leadDays >= 0 && s.leadDays <= 84);
+  const sessions = new Map(view.sessions.map(session => [session.id, session]));
   const usable = future.filter(s => s.availability).reduce((n, s) => n + s.minutes, 0);
   const booked = future.reduce((n, s) => n + (s.availability ? s.planned : 0), 0);
   return {
@@ -101,7 +102,7 @@ export function metrics(view, state) {
     booked: view.pathways.filter(p => p.canonical && p.status === 'booked').length,
     utilization: usable ? Math.round(1000 * booked / usable) / 10 : 0,
     alerts: view.alerts.filter(a => !a.acknowledged).length,
-    held: state.bookings.filter(b => b.status === 'booked' && view.sessions.some(s => s.id === b.session && bookingIssue(b, s))).length,
+    held: state.bookings.filter(b => b.status === 'booked' && sessions.has(b.session) && bookingIssue(b, sessions.get(b.session))).length,
     complete: state.bookings.filter(b => b.status === 'completed').length,
   };
 }

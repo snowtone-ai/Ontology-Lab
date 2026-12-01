@@ -18,6 +18,7 @@ export const grants = {
   set: ['fde', 'ds', 'scheduler', 'quality', 'manager', 'clinician'], project: ['fde'],
   function: ['fde', 'ds', 'scheduler', 'quality', 'manager', 'clinician', 'observer'],
   decision: ['ds', 'fde'], createObjectType: ['fde'], createLinkType: ['fde'], updateLinkType: ['fde'],
+  saveActionType: ['fde'], executeActionType: ['clinician', 'scheduler'],
   workshopDraft: ['fde'], workshopPublish: ['fde'],
   ai: ['fde', 'ds', 'scheduler', 'clinician', 'quality', 'manager'],
 };
@@ -33,15 +34,45 @@ function activeReview(request, path, design) {
   return request.status === 'reviewed' && path && (!request.sourceRow || request.sourceRow === path.sourceRow) &&
     (!request.consultant || request.consultant === path.consultant) && canReview(request.reviewedBy, design);
 }
-function queueWriteback(state, path, kind, changes, role, emit) {
+function queueWriteback(state, path, kind, changes, role, emit, trace) {
   requireRule(!state.writeback.some(r => r.pathway === path.sourceId && ['requested', 'applied'].includes(r.status)),
     '同一の経路に処理中の申請があります');
-  state.writeback.push({ id: randomUUID(), pathway: path.sourceId, sourceRow: path.sourceRow,
-    status:'requested', kind, changes, requester:role });
-  emit('writeback', 'Change Logへ変更を申請', { pathway: path.sourceId, kind, changes });
+  const id = randomUUID();
+  state.writeback.push({ id, pathway: path.sourceId, sourceRow: path.sourceRow,
+    status:'requested', kind, changes, requester:role, trace });
+  emit('writeback', 'Change Logへ変更を申請', { id, pathway:path.sourceId, kind, changes });
+  return id;
 }
 function requestedFields(entry) {
   return entry.changes ?? (entry.kind === 'remove' ? { status:'removed' } : { priority:entry.priority });
+}
+
+function actionSource(state, source, link) {
+  const type = state.objectTypes?.find(item => item.apiName === source);
+  const relationship = link ? state.linkTypes?.find(item => item.source === source && item.forward.apiName === link) : null;
+  const target = relationship ? state.objectTypes.find(item => item.apiName === relationship.target) : type;
+  return target?.source === 'canonicalPathways' && (!link || relationship) ? { type, target, relationship } : null;
+}
+
+function actionTarget(state, view, definition, id) {
+  if (definition.source === 'pathways') return view.pathways.find(path => path.id === id);
+  const source = actionSource(state, definition.source, definition.link);
+  if (!source) return null;
+  const index = ontologyIndex(view.pathways, source.target.key);
+  if (index.missing || index.duplicates) return null;
+  if (!source.relationship) return index.index.get(id);
+  const match = ontologyLink(state, view, source.relationship, { type:source.type.apiName, id }).groups[0];
+  return match?.valid && match.objects.length === 1 ? index.index.get(match.objects[0].id) : null;
+}
+
+function traceWorkshopAction(state, targetStatus, reference, action, source, id, emit) {
+  const module = state.workshopModules?.find(item => item.id === reference?.id);
+  const published = module?.published;
+  requireRule(published?.action === action && published.source === source && module.publishedRevision != null &&
+    module.publishedRevision === reference.revision && (published.filter === 'all' || published.filter === targetStatus),
+  '公開版が変わったか、経路が現在の Object Set に含まれていません');
+  emit('operations', 'WorkshopのActionから起動', { id:module.id, name:published.name, version:module.version,
+    revision:module.publishedRevision, object:id, sourceTrace:module.publicationTrace });
 }
 
 function newTheatreTask(state, session, command, role, trace, parent) {
@@ -142,14 +173,16 @@ function sync(state, emit) {
   for (const pending of state.pending) emit('connection', '前の更新をこの取込へ反映', { sourceTrace: pending });
   state.pending = [];
   const current = currentRows(state.feed.raw.epr);
-  for (const entry of state.writeback.filter(item => item.status === 'applied')) {
+  for (const entry of state.writeback.filter(item => ['requested', 'applied'].includes(item.status))) {
     const row = current.get(entry.pathway);
-    const matched = row && (!entry.sourceRow || row.row === entry.sourceRow) &&
-      Object.entries(requestedFields(entry)).every(([field, value]) => row[field] === value);
-    if (matched) {
-      entry.status = 'confirmed';
-      emit('writeback', 'EPRの再取込で変更を照合', { id: entry.id, before: 'applied', after: 'confirmed' });
-    }
+    const sameRow = row && (!entry.sourceRow || row.row === entry.sourceRow);
+    const before = entry.status;
+    if (sameRow && before === 'requested') continue;
+    const matched = sameRow && Object.entries(requestedFields(entry)).every(([field, value]) => row[field] === value);
+    entry.status = matched ? 'confirmed' : 'obsolete';
+    if (!matched) entry.reason = sameRow ? 'EPRの現行値が申請内容と一致しません' : 'EPRの現行行が変わりました';
+    emit('writeback', matched ? 'EPRの再取込で変更を照合' : 'EPRの再取込で申請を無効化',
+      { id:entry.id, before, after:entry.status, originalRow:entry.sourceRow, currentRow:row?.row, reason:entry.reason, sourceTrace:entry.trace });
   }
   for (const offer of (state.offers ?? []).filter(item => item.status === 'applied')) {
     const row = state.feed.raw.sessions.find(item => item.id === offer.session);
@@ -298,7 +331,7 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
       }
       state.notes[path.sourceId] = { outcome: command.outcome, sourceRow: path.sourceRow, reasons: path.reasons };
       if (command.outcome !== 'note') {
-        queueWriteback(state, path, command.outcome, command.outcome === 'remove' ? { status:'removed' } : { priority:command.priority }, role, emit);
+        queueWriteback(state, path, command.outcome, command.outcome === 'remove' ? { status:'removed' } : { priority:command.priority }, role, emit, traceId);
       } else {
         emit('operations', 'Elective Alerts · 検証を記録', { pathway:path.sourceId, outcome:command.outcome });
       }
@@ -306,14 +339,17 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
     }
     case 'requestChange': {
       requireRule(path?.canonical && ['waiting','deferred'].includes(path.status), '現行の待機経路を選んでください');
+      let writeback;
       if (command.change === 'availability') {
         requireRule([0, 7, 14, 28].includes(command.days), '患者が予約可能になる日を指定してください', 400);
-        queueWriteback(state, path, 'availability', { choiceAfter:state.clock + command.days, status:command.days ? 'deferred' : 'waiting' }, role, emit);
+        writeback = queueWriteback(state, path, 'availability', { choiceAfter:state.clock + command.days,
+          status:command.days ? 'deferred' : 'waiting' }, role, emit, traceId);
       } else {
         const member = state.raw.staff.find(person => person.id === command.consultant && person.specialty.toLowerCase() === path.specialty);
         requireRule(command.change === 'consultant' && member && member.id !== path.consultant, '同じ診療科の別の担当医を指定してください', 400);
-        queueWriteback(state, path, 'consultant', { consultant:member.id }, role, emit);
+        writeback = queueWriteback(state, path, 'consultant', { consultant:member.id }, role, emit, traceId);
       }
+      output.result = { writeback };
       break;
     }
     case 'apply': {
@@ -327,7 +363,8 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
       entry.sourceRow = row.row;
       Object.assign(row, requestedFields(entry), { updated:state.clock * 1440 });
       entry.status = 'applied';
-      emit('writeback', 'データ品質担当が模擬EPRに適用', { id, pathway: entry.pathway, before: 'requested', after: 'applied', row: row.row });
+      emit('writeback', 'データ品質担当が模擬EPRに適用', { id, pathway: entry.pathway, before: 'requested', after: 'applied', row: row.row,
+        sourceTrace:entry.trace });
       emit('legacy', 'EPR更新済み · 再取込待ち', { row: row.row });
       state.pending.push(traceId);
       break;
@@ -341,15 +378,7 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
         requireRule(proposal.approvalRevision === repository.revision, '提案後に状態が変わりました。Geminiで候補を調べ直してください');
         emit('ai', 'Geminiの候補を人が確認', { sourceTrace:ai.id, pathway:id, session:command.session });
       }
-      const workshop = command.workshop;
-      if (workshop !== undefined) {
-        const module = state.workshopModules?.find(item => item.id === workshop?.id);
-        const published = module?.published;
-        requireRule(published?.action === 'review' && module.publishedRevision != null && module.publishedRevision === workshop.revision &&
-          (published.filter === 'all' || published.filter === path?.status), '公開版が変わったか、経路が現在の Object Set に含まれていません');
-        emit('operations', 'WorkshopのActionから起動', { id:module.id, name:published.name, version:module.version,
-          revision:module.publishedRevision, pathway:id, sourceTrace:module.publicationTrace });
-      }
+      if (command.workshop !== undefined) traceWorkshopAction(state, path?.status, command.workshop, 'review', 'pathways', id, emit);
       const unassigned = command.session === null;
       const target = unassigned ? null : session?.id;
       const issue = unassigned ? bookingPathIssue(path, state) : constraint(path, session, [], state);
@@ -534,14 +563,63 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
       emit('operations', '導入時のインターフェース判断', { before: state.preferences.workflow, after: command.value });
       state.preferences.workflow = command.value;
       break;
+    case 'saveActionType': {
+      const { label, apiName, source, link, rule, roles, days, requireReady } = command.config ?? {};
+      requireRule(typeof source === 'string' && (link == null || typeof link === 'string') &&
+        (source === 'pathways' && !link || actionSource(state, source, link)),
+        'Pathway または Pathway に結び付く Object Type を指定してください', 400);
+      requireRule(typeof label === 'string' && label.trim().length >= 1 && label.trim().length <= 60 &&
+        typeof apiName === 'string' && /^[a-z][a-zA-Z0-9]{1,39}$/.test(apiName), '表示名と英数字のAPI名を入力してください', 400);
+      requireRule(Array.isArray(roles) && roles.length > 0 && roles.every(role => grants.executeActionType.includes(role)) &&
+        (rule === 'review' || rule === 'availability' && [0,7,14,28].includes(days) && typeof requireReady === 'boolean'),
+      'ルール、日数、提出条件、実行ロールを確認してください', 400);
+      const types = state.actionTypes ??= [];
+      const previous = types.findIndex(type => type.id === id);
+      const before = types[previous];
+      requireRule(id == null || before, 'Action Type が見つかりません', 404);
+      requireRule(!before || before.version === command.baseVersion, '編集中に定義が変わりました。開き直してください');
+      requireRule(!before || before.apiName === apiName, '作成済みのAPI名は変更できません', 400);
+      requireRule(!before || before.source === source || !state.workshopModules?.some(module =>
+        module.draft.action === id || module.published?.action === id), 'Workshopで参照している間は対象の Object Type を変更できません');
+      requireRule(!Object.hasOwn(grants, apiName) && !types.some(type => type.id !== id && type.apiName === apiName), '同じAPI名のAction Typeがあります');
+      const definition = { id:before?.id ?? randomUUID(), version:traceId, label:label.trim(), apiName, source, link:link || null,
+        rule, roles:[...new Set(roles)], days:rule === 'availability' ? days : null, requireReady:rule === 'availability' && requireReady };
+      if (before) types[previous] = definition;
+      else types.push(definition);
+      output.result = { id:definition.id, version:definition.version };
+      emit('ontology', before ? 'Action Type を更新' : 'Action Type を登録', { before:before ?? null, after:definition });
+      return view;
+    }
+    case 'executeActionType': {
+      const definition = state.actionTypes?.find(type => type.id === command.actionType);
+      requireRule(definition, 'Action Type が見つかりません', 404);
+      requireRule(definition.version === command.version, 'Action Type の定義が変わりました。開き直してください');
+      const operation = definition.rule === 'review' ? 'review' : 'requestChange';
+      const allowed = definition.roles.includes(role) && (operation === 'review' ? canReview(role, state.design) : grants.requestChange.includes(role));
+      emit('permission', '定義と業務のロールを照合', { apiName:definition.apiName, role, allowed });
+      requireRule(allowed, 'この Action Type の提出権限がありません', 403);
+      requireRule(command.confirmedRevision === repository.revision, '確認後に状態が変わりました。対象を確認し直してください');
+      const target = actionTarget(state, view, definition, id);
+      requireRule(target?.id === command.target, '確認した待機経路と一致しません');
+      if (command.workshop !== undefined) traceWorkshopAction(state, target?.status, command.workshop, definition.id,
+        definition.source === 'pathways' ? 'pathways' : 'type:' + definition.source, id, emit);
+      const valid = Boolean(target?.canonical && ['waiting','deferred'].includes(target.status) && (!definition.requireReady || target.ready));
+      emit('action', 'Action Type の提出条件を評価', { apiName:definition.apiName, objectType:definition.source, object:id,
+        link:definition.link, target:target?.id, requireReady:definition.requireReady, valid, sourceTrace:definition.version });
+      requireRule(valid, '現行の待機経路に結び付く Object と有効な提出条件を確認してください');
+      return applyCommand(state, view, operation === 'review' ? { kind:operation, id:target.id, session:null } :
+        { kind:operation, id:target.id, change:'availability', days:definition.days }, role, emit, repository, traceId, output);
+    }
     case 'workshopDraft': {
       const { name, source, filter, layout, detail, metric, action } = command.config ?? {};
       const custom = state.objectTypes?.some(type => source === 'type:' + type.apiName);
       const filters = source === 'pathways' ? ['all', 'waiting', 'deferred', 'booked', 'completed', 'removed'] :
         source === 'sessions' ? ['upcoming', 'all'] : ['all'];
+      const attached = state.actionTypes?.find(definition => definition.id === action);
+      const sameSource = attached && source === (attached.source === 'pathways' ? 'pathways' : 'type:' + attached.source);
       requireRule(typeof name === 'string' && name.trim() && name.trim().length <= 60, 'モジュール名は1〜60文字です', 400);
       requireRule((custom || ['pathways', 'sessions'].includes(source)) && filters.includes(filter) && ['split','stack'].includes(layout) &&
-        typeof detail === 'boolean' && typeof metric === 'boolean' && (action === 'none' || action === 'review' && detail && source === 'pathways'),
+        typeof detail === 'boolean' && typeof metric === 'boolean' && (action === 'none' || detail && (sameSource || action === 'review' && source === 'pathways')),
       'Object Set・ウィジェット・Actionの組み合わせを確認してください', 400);
       state.workshopModules ??= [];
       let module = state.workshopModules.find(item => item.id === id);
@@ -658,6 +736,7 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
       state.theatreTasks = snapshot.theatreTasks ?? [];
       state.objectTypes = snapshot.objectTypes ?? [];
       state.linkTypes = snapshot.linkTypes ?? [];
+      state.actionTypes = snapshot.actionTypes ?? [];
       state.workshopModules = snapshot.workshopModules ?? [];
       emit('governance', '実験スナップショットを復元', { name: id });
       break;
@@ -746,7 +825,8 @@ export class Lab {
       const allowed = kind === 'review' ? canReview(role, this.state.design) : Boolean(grants[kind]?.includes(role));
       emit('permission', allowed ? '許可' : '権限拒否', { kind, role, allowed });
       requireRule(allowed, 'この視点には操作権限がありません', 403);
-      next = structuredClone(this.state);
+      // An explicit import replaces the previous feed and only reads its clock.
+      next = structuredClone(kind === 'run' && this.state.feed ? { ...this.state, feed:{ clock:this.state.feed.clock } } : this.state);
       nextView = operation(next, emit, trace.id) ?? this.view;
       emit('outcomes', 'KPIの変化', { date: dateAt(next.clock), before: prior, after: metrics(nextView, next) });
       emit('governance', '操作完了', { revision: this.revision + 1 });
@@ -787,11 +867,17 @@ export class Lab {
       stages: Object.fromEntries(Object.keys(sources).map(table => [table, { ...sources[table], rows: state.raw[table].length }])),
       availableRoles: { ...grants, review: Object.keys(roleLabels).filter(role => canReview(role, state.design)) },
       sets: state.sets, reminders: state.reminders, objectTypes:state.objectTypes ?? [], linkTypes:state.linkTypes ?? [], ontologySources,
-      workshopModules:state.workshopModules ?? [], layers };
+      actionTypes:state.actionTypes ?? [], workshopModules:state.workshopModules ?? [], layers };
   }
 
   objectTypeColumns(source) {
     return typeof source === 'string' && Object.hasOwn(ontologySources, source) ? ontologyColumns(ontologyRows(this.state, this.view, source)) : null;
+  }
+
+  actionPreview(action, version, id) {
+    const definition = this.state.actionTypes?.find(item => item.id === action && item.version === version);
+    const target = definition && actionTarget(this.state, this.view, definition, id);
+    return { revision:this.revision, target:target ? { id:target.id, procedure:target.procedure, status:target.status } : null };
   }
 
   customObjects(apiName, id, query) {

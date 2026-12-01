@@ -15,6 +15,7 @@ const client = labClient(origin);
 let server;
 let browser;
 const measurements = {};
+const timingSamples = {};
 
 async function start() {
   const began = performance.now();
@@ -46,10 +47,10 @@ async function duration(operation) {
   return Math.round(performance.now() - began);
 }
 
-async function p95(count, operation) {
-  const samples = [];
+async function p95(metric, count, operation) {
+  const samples = timingSamples[metric] = [];
   for (let index = 0; index < count; index++) samples.push(await duration(operation));
-  return samples.sort((a, b) => a - b)[Math.ceil(samples.length * .95) - 1];
+  return samples.toSorted((a, b) => a - b)[Math.ceil(samples.length * .95) - 1];
 }
 
 try {
@@ -108,12 +109,12 @@ try {
   await page.getByRole('complementary', { name:'業務詳細' }).getByText('L-001', { exact:true }).waitFor();
   assert.equal((await client.object('pathway', candidate)).status, 'booked');
   await setTimeout(150);
-  measurements.summaryP95Ms = await p95(30, () => client.request('summary'));
-  measurements.importP95Ms = await p95(15, () => client.action('fde', { kind:'run' }));
+  measurements.summaryP95Ms = await p95('summary', 30, () => client.request('summary'));
+  measurements.importP95Ms = await p95('import', 15, () => client.action('fde', { kind:'run' }));
   measurements.comparison84DaysMs = await duration(() => client.read('compare', { days:84 }));
   const comparison = await client.read('compare', { days:14 });
   const result = { platform:process.platform, node:process.version, browser:browser.version(), counts:summary.counts,
-    kpis:summary.kpis, measurements, comparison, restartedBooking:candidate };
+    kpis:summary.kpis, measurements, timingSamples, comparison, restartedBooking:candidate };
   await writeFile(resolve(directory, 'result.json'), JSON.stringify(result, null, 2));
   console.log(JSON.stringify({ ...result, evidenceDirectory:directory }, null, 2));
   for (const [metric, maximum] of Object.entries({ coldStartMs:3000, mainTableMs:3000, summaryP95Ms:250,
