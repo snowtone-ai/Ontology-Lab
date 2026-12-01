@@ -21,10 +21,11 @@ export const statusLabels = {
   waiting: '待機中', deferred: '保留', booked: '予約済み', completed: '実施済み', removed: '削除済み',
   requested: '申請済み', applied: 'EPR更新済み', confirmed: '取込照合済み', cancelled: '取消済み',
   reviewed: '臨床レビュー済み', declined: '差し戻し済み', superseded: 'レビュー無効',
+  offered: '募集を公開', approved: '承認済み', dismissed: '取下げ済み',
 };
 export function Status({ value }) {
   const intent = ['booked', 'completed', 'confirmed', 'reviewed'].includes(value) ? 'success' :
-    ['deferred', 'requested', 'applied'].includes(value) ? 'warning' : 'none';
+    ['deferred', 'requested', 'applied', 'offered', 'approved'].includes(value) ? 'warning' : 'none';
   return <Tag minimal intent={intent}>{statusLabels[value] ?? value}</Tag>;
 }
 

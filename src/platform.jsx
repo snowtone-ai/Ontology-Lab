@@ -173,6 +173,8 @@ function Functions({ ctx }) {
       {id:'review', label:'Clinical Review / Booking Request', policy:'臨床担当', trigger:'経路を確認。希望枠がある場合は制約を評価'},
       {id:'book', label:'Commit Booking', policy:'予約担当', trigger:'臨床レビュー済みで制約を再評価'},
       {id:'apply', label:'Apply EPR Correction', policy:'品質担当', trigger:'対象申請が処理待ち'},
+      {id:'offerTheatre', label:'Offer Out', policy:'予約担当・運用管理者', trigger:'今後12週間の予約のない枠を募集'},
+      {id:'approveTheatre', label:'Approve / Apply Theatre Offer', policy:'運用管理者が承認、予約担当または運用管理者が適用', trigger:'診療科、担当医の空き、手術室の条件を確認'},
     ]} columns={[[ 'label','Action Type' ],['policy','実行権限'],['trigger','適用条件']]} />
     <div className="actions"><Button onClick={() => ctx.navigate('operations')}>業務アプリで実行</Button>
       <Button onClick={() => ctx.navigate('explorer')}>Action Log</Button></div>

@@ -94,11 +94,11 @@ server.on('request', async (request, response) => {
       }
       if (route === 'pipeline') return send(response, lab.preview(url.searchParams.get('stage')));
       if (route === 'booking-options') return send(response, lab.bookingOptions(decodeURIComponent(value ?? '')));
-      if (['session', 'pathway', 'trace', 'request'].includes(route)) {
+      if (['session', 'pathway', 'trace', 'request', 'offer'].includes(route)) {
         const result = lab.detail(route, decodeURIComponent(value ?? ''));
         return result ? send(response, result) : send(response, { error: '対象が見つかりません' }, 404);
       }
-      if (['raw','pathways','alerts','sessions','staff','beds','theatres','patients','writeback','bookings','requests','traces','theatreActions'].includes(route)) {
+      if (['raw','pathways','alerts','sessions','staff','beds','theatres','patients','writeback','bookings','requests','offers','traces','theatreActions'].includes(route)) {
         return send(response, lab.page(route, url.searchParams));
       }
       return send(response, { error: 'APIが見つかりません' }, 404);

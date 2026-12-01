@@ -134,7 +134,7 @@ export function DataMode({ ctx, plain = false }) {
           change={v => ctx.act({ kind:'edit', table, id:selected, value:edit[1].find(([value]) => String(value) === v)[0] })} /></label>}</>
           : <p className="muted">探索する行を選択してください。</p>}
         <div className="actions"><Button icon="cloud-download" onClick={() => ctx.act({ kind:'run' })}>パイプライン取込</Button>
-          <EvidenceButton id="synthetic" open={ctx.openEvidence} /></div>
+          <EvidenceButton id={table === 'sessions' || table === 'staff' ? 'inputSpec' : 'synthetic'} open={ctx.openEvidence} /></div>
       </aside>
     </div>
   </>;

@@ -12,6 +12,7 @@
 | [RTT 2026年3月・全国統計](https://www.england.nhs.uk/statistics/wp-content/uploads/sites/2/2026/05/Mar26-RTT-statistical-press-notice-PDF-545K-Dc1i9U.pdf#page=1)・[WLMDS](https://www.england.nhs.uk/statistics/statistical-work-areas/rtt-waiting-times/wlmds/) | 18週以内65.3%、中央値11.3週などを待機分布の形の参考とした。患者と経路を分ける。生成シード642。EPR 4,239行、4,200経路、照合済み患者3,544件、重複ID39件、未照合の患者ID38件、術前評価で未照合139件。 |
 | [NHS FDP調達・移行](https://www.england.nhs.uk/long-read/federated-data-platform-update/)・[OSRの見解](https://osr.statisticsauthority.gov.uk/news/nhs-england-federated-data-platform-fdp-presentation-and-communication-of-information-and-performance-metrics/)・[Chelsea and Westminsterの分割時系列研究](https://doi.org/10.1136/bmjhci-2025-101949) | 調達・移行と病院別の効果を分ける。施設別研究は予約時間と実際の稼働を別々に測定。Lab は合成入力から計画KPIを算出し、NHSの因果効果は推定しない。 |
 | [Aviation 概要・104秒](https://www.youtube.com/watch?v=fAX5VXctpCA&t=104s)・[Action・148秒](https://www.youtube.com/watch?v=fAX5VXctpCA&t=148s)・[Ontology・129秒](https://www.youtube.com/watch?v=GONnAl2wwvw&t=129s)・[Lifecycle 設計手法](https://www.palantir.com/docs/foundry/use-case-life-cycle/solution-design) | 公開字幕でアラートの優先順、状態を変えるAction、元データとObjectの役割を照合。Object Model、Lifecycle、Enrichments、Interface の判断を DEPLOYMENT の操作課題に接続した。 |
+| [NHS Inpatient Data Input Specification v115.1](https://www.england.nhs.uk/wp-content/uploads/2025/06/fdp-dpia-inpatient-data-specification.pdf#page=25) | `theatre_session_id`・`primary_consultant_id`・`specialty_id` を、Labの `id`・`rosterKey` から得る `staff`・`specialty` に対応させた。`On Offer` と担当変更後の `Taken` を表示。`booked_utilisation` は予約分に対応し、実績と調整済み稼働率は未実装。 |
 
 ## 公開画面と操作の比較
 
@@ -20,12 +21,13 @@
 | [DPIA p.13](https://www.england.nhs.uk/wp-content/uploads/2025/06/fdp-dpia-inpatient-css.pdf#page=13)・[Sussex 研修資料 p.2](https://imtguides.uhsussex.nhs.uk/FDP/Guides/FDP%20Modules%20Overview.pdf#page=2) | 公開資料の架空データ画面は上部の機能・リストタブ、左の絞り込み、横長の一覧、行から開く詳細を使用。Labは6モードの左ナビ、上の拠点・診療科・担当医フィルター、ページング、右の常設詳細を採用。行の選択、表示列の追加・削除・順序変更、名前付きビューの保存に対応。Labの保存ビューはロール別のブラウザ設定。 |
 | [Sussex 研修資料 p.5](https://imtguides.uhsussex.nhs.uk/FDP/Guides/FDP%20Modules%20Overview.pdf#page=5) | 元画面は選択した行の状態で操作ボタンが変わる。Labでは候補選択、臨床レビュー、予約依頼の確定・差し戻し、患者の予約可能日・担当医・優先度の変更、取消を対象にした。一括選択、Close Encounter、任意の Theatre Session 追加、Trust固有のタスク割当は未実装。 |
 | [NHS 公式製品デモ 0:03](https://www.youtube.com/watch?v=zopIMaO1CMo&t=3s)・[0:20](https://www.youtube.com/watch?v=zopIMaO1CMo&t=20s) | 製品デモでは専用ハブから業務モジュールを選び、期間・診療科・担当医別の稼働状況からセッションへ進む。Labではモジュールタブから、診療科と週のヒートマップを開き、期間・拠点・担当医を絞り込んでセッションへ進む。稼働率の分子は予約分、分母は稼働可能な手術室時間。 |
-| [NHS 公式製品デモ 0:50](https://www.youtube.com/watch?v=zopIMaO1CMo&t=50s)・[1:20](https://www.youtube.com/watch?v=zopIMaO1CMo&t=80s)・[2:20](https://www.youtube.com/watch?v=zopIMaO1CMo&t=140s) | Labではセッション、6-4-2レビュー、予約依頼、処理履歴を個別に追える。公開デモで確認した枠の振替依頼、個別課題の手動追加・却下、課題の担当割当とコメント、Diary表示は未実装。 |
+| [NHS 公式製品デモ 0:50](https://www.youtube.com/watch?v=zopIMaO1CMo&t=50s)・[1:20](https://www.youtube.com/watch?v=zopIMaO1CMo&t=80s)・[2:20](https://www.youtube.com/watch?v=zopIMaO1CMo&t=140s) | Labではセッション、6-4-2レビュー、予約依頼、処理履歴を個別に追える。公開デモで確認した個別課題の手動追加・却下、課題の担当割当とコメント、Diary表示は未実装。 |
+| [University Hospitals Dorset SOP §1.4・2023年7月版](https://uhdlocalguidelines.s3.amazonaws.com/Theatre-and-Recovery-UHD-Elective-Planning.pdf#page=9)・[別施設の手術台帳更新工程](https://informatics.bmj.com/content/bmjhci/33/1/e101949/DC1/embed/inline-supplementary-material-1.pdf#page=5) | 同一診療科または全診療科への Offer Out、Available Sessions での承認・取下げ、模擬手術台帳への変更と取込照合を実装。元の日付と手術室を維持し、予約済みの枠と担当医の同時間帯の掛け持ちを拒否する。募集・確定の役割、再取込での照合、単一担当医とAM／PMの判定はLabの設計。SOPは施設固有の当時の資料。 |
 | [NHS 公式製品デモ 1:50・予約依頼](https://www.youtube.com/watch?v=zopIMaO1CMo&t=110s) | Labでは希望セッションを省略でき、依頼理由とコメントを保存できる。予約担当は現在の診療科・担当医・日程・容量の条件から枠を選び、確定時に条件を再評価する。依頼時の指定と確定枠を区別し、Traceを関連付ける。理由分類はLabの再構築。担当医と予定時間は経路から表示し、依頼画面での上書きは未対応。 |
 | [Foundry Pipeline Builder の画面](https://www.palantir.com/docs/foundry/pipeline-builder/navigation#edit) | 公式画面の入出力・変換ノードと、選択ノードのデータプレビューを比較。Labでは定義済みのノードを選び、実データを表示して照合・履歴・鮮度を変更し、取込を実行する。自由なグラフ編集、複数の実行環境、ブランチ提案の製品操作には未対応。 |
 | [Foundry AIP Logic の画面](https://www.palantir.com/docs/foundry/logic/getting-started#application-interface) | 公式画面は入力・ブロック・出力の編集、Debugger、Runパネル。Labは入力と出力、実行前に選ぶ業務タスク、提案を提示し、ツール実行とActionは Explorer に記録する。汎用ブロック編集、モデル選択、公式AIP実行環境は未対応。 |
 
-公式製品デモの該当場面、研修資料と製品ドキュメントの画面、LabのWindows Chromeスクリーンショットを照合した。`npm.cmd run verify:windows` が `output/playwright/windows-*/` に `operations.png`、`overview.png`、`request.png`、`pipeline.png`、`trace.png`、`aip.png`、`compact.png` を出力する。Chesterfield と Aviation の動画は公開字幕で照合した。非公開テナント操作は **NOT VERIFIED**。
+公式製品デモの該当場面、研修資料と製品ドキュメントの画面、LabのWindows Chromeスクリーンショットを照合した。`npm.cmd run verify:windows` が `output/playwright/windows-*/` に `operations.png`、`overview.png`、`request.png`、`pipeline.png`、`trace.png`、`aip.png`、`compact.png` を出力する。ブラウザE2Eは振替承認画面も `output/playwright/results/` に `offer-available.png` として保存する。Chesterfield と Aviation の動画は公開字幕で照合した。非公開テナント操作は **NOT VERIFIED**。
 
 ## 製品対応
 
@@ -51,16 +53,16 @@ Windows ビルド26300、AMD Ryzen 5 7430U、RAM 15.4 GiB、Node 24.14.0。Chrom
 
 | 測定項目 | 目標 | 実測 |
 |---|---:|---:|
-| 新規DBで起動し集計API応答 | 3,000ms | 909ms |
-| Chromeで業務一覧と選択行の操作を表示 | 3,000ms | 945ms |
+| 新規DBで起動し集計API応答 | 3,000ms | 872ms |
+| Chromeで業務一覧と選択行の操作を表示 | 3,000ms | 930ms |
 | 集計API p95（30回） | 250ms | 10ms |
-| 取込Action p95（15回） | 500ms | 350ms |
-| 84日比較 | 2,000ms | 520ms |
-| 既存DBでプロセス再起動し集計API応答 | 参考 | 691ms |
+| 取込Action p95（15回） | 500ms | 272ms |
+| 84日比較 | 2,000ms | 416ms |
+| 既存DBでプロセス再起動し集計API応答 | 参考 | 519ms |
 
 初期画面は待機3,773件、18週以上1,180件、予約427件、84日以内の利用可能時間に対する予約分42.0%。Chromeから `RTT-00661` を予約し、プロセス再起動後に `L-001` の予約として確認。390px幅の Chrome で横全体のオーバーフローがないことを確認した。表とタブは領域内を横スクロールする。
 
-ビルド、サーバーテスト3件、ChromeとEdgeでそれぞれE2E 3件が通過。枠未指定の依頼は、理由とコメントを入力し、リロード後に依頼を開き、予約担当として割り当て・確定し、元の依頼へつながるTraceを確認した。サーバーテストではロール不一致、重複依頼、誤った依頼ID、担当医変更後の旧レビューの利用防止も確認した。
+ビルド、サーバーテスト4件、ChromeとEdgeでそれぞれE2E 4件が通過。枠未指定の予約依頼のほか、空の手術枠 `L-001` を整形外科 `ST-1` から一般外科 `ST-6` に振り替えた。適用時には元台帳の変更と取込前の旧担当を、再取込後は担当医、診療科、候補、稼働率の集計先とTraceを確認した。サーバーテストでは権限拒否、募集範囲の違反、担当医の欠勤と予定の重複、振替処理中の予約拒否、取下げ後の旧レビューの保持を検証した。
 
 同じ予約を確定した後の14日比較。充足率の分母は、既存予約を差し引いた手術室の空き6,135分。
 

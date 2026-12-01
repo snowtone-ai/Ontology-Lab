@@ -70,7 +70,7 @@ export function cohort(seed = 642, size = 4200) {
 export function initialState(seed, size) {
   return {
     seed, size, clock: 0, design: { ...initialDesign }, raw: cohort(seed, size), feed: null,
-    pending: [], bookings: [], requests: [], writeback: [], notes: {}, sets: {}, review: {}, scenarios: {},
+    pending: [], bookings: [], requests: [], offers: [], writeback: [], notes: {}, sets: {}, review: {}, scenarios: {},
     project: 'Elective Care Coordination', folders: {}, preferences: { workflow: 'Shared queue' }, reminders: [],
   };
 }

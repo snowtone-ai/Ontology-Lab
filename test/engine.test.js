@@ -137,6 +137,54 @@ test('writeback has requested, applied, and feed-confirmed lifecycle plus revers
   }
 });
 
+test('theatre offers reserve a slot, validate a new consultant and take effect after source reconciliation', () => {
+  const lab = new Lab(':memory:');
+  try {
+    const id = 'L-001';
+    const candidate = lab.detail('session', id).suggested[0];
+    mutate(lab, 'clinician', { kind:'review', id:candidate.id, session:id });
+    mutate(lab, 'observer', { kind:'offerTheatre', id, scope:'same' }, 403);
+    const same = mutate(lab, 'scheduler', { kind:'offerTheatre', id, scope:'same' }).result.offer;
+    assert.ok(lab.detail('offer', same).consultants.every(member => member.specialty === 'Orthopaedics'));
+    assert.equal(lab.detail('session', id).allocationStatus, 'On Offer');
+    assert.equal(lab.detail('session', id).suggested.length, 0);
+    assert.equal(mutate(lab, 'observer', { kind:'function', id:candidate.id, session:id }).result.eligible, false);
+    mutate(lab, 'scheduler', { kind:'book', id:candidate.id, session:id }, 409);
+    mutate(lab, 'manager', { kind:'approveTheatre', id:same, consultant:'ST-6' }, 409);
+    mutate(lab, 'scheduler', { kind:'approveTheatre', id:same, consultant:'ST-2' }, 403);
+    mutate(lab, 'manager', { kind:'approveTheatre', id:same, consultant:'ST-2' });
+    mutate(lab, 'fde', { kind:'scenario', scenario:'absence', id:'ST-2' });
+    mutate(lab, 'scheduler', { kind:'applyTheatre', id:same }, 409);
+    mutate(lab, 'scheduler', { kind:'dismissTheatre', id:same });
+    assert.equal(lab.detail('session', id).requests[0].authorized, true);
+    assert.equal(lab.detail('offer', same).status, 'dismissed');
+    const opened = mutate(lab, 'scheduler', { kind:'offerTheatre', id, scope:'any' });
+    const transfer = opened.result.offer;
+    assert.ok(lab.detail('offer', transfer).consultants.some(member => member.id === 'ST-6'));
+    assert.ok(!lab.detail('offer', transfer).consultants.some(member => member.id === 'ST-11'));
+    const approved = mutate(lab, 'manager', { kind:'approveTheatre', id:transfer, consultant:'ST-6' });
+    assert.ok(lab.detail('trace', approved.trace).related.includes(opened.trace));
+    const applied = mutate(lab, 'scheduler', { kind:'applyTheatre', id:transfer });
+    assert.equal(lab.detail('session', id).staff, 'ST-1');
+    assert.equal(lab.detail('session', id).requests[0].status, 'superseded');
+    assert.match(lab.exportSource('sessions').split('\r\n')[1], /"General Surgery","R-815"/);
+    const imported = mutate(lab, 'fde', { kind:'run' });
+    const session = lab.detail('session', id);
+    assert.equal(lab.detail('offer', transfer).status, 'confirmed');
+    assert.equal(session.specialty, 'General Surgery');
+    assert.equal(session.staff, 'ST-6');
+    assert.equal(session.allocationStatus, 'Taken - different surgeon/specialty');
+    assert.equal(session.offer, undefined);
+    assert.ok(session.suggested.length > 0 && session.suggested.every(path => path.consultant === 'ST-6'));
+    assert.ok(!lab.capacity({ days:14 }).filter(cell => cell.key.startsWith('Orthopaedics/')).flatMap(cell => cell.sessions).some(row => row.id === id));
+    const trace = lab.detail('trace', imported.trace);
+    assert.ok(trace.related.includes(applied.trace));
+    assert.ok(trace.events.some(event => event.title === '影響を受けた手術セッション' && event.detail.some(row => row.id === id && row.after.staff === 'ST-6')));
+  } finally {
+    lab.db.close();
+  }
+});
+
 test('Gemini structured tools validate candidates, trace calls, and leave approval to roles', async () => {
   const lab = new Lab(':memory:');
   try {

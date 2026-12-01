@@ -1,4 +1,5 @@
 import { dateAt, initialDesign } from './data.js';
+import { activeOffer } from './theatre.js';
 
 export function currentRows(rows) {
   const latest = new Map();
@@ -64,6 +65,7 @@ export function build(state, design = state.design) {
   const beds = new Map(raw.beds.map(b => [b.id, b]));
   const bySession = Map.groupBy(state.bookings.filter(b => b.status === 'booked'), b => b.session);
   const reservedBeds = Map.groupBy(state.bookings.filter(b => b.overnight && ['booked', 'completed'].includes(b.status)), b => b.session);
+  const offers = new Map((state.offers ?? []).filter(activeOffer).map(offer => [offer.session, {id:offer.id, status:offer.status}]));
   const sessions = raw.sessions.map(s => {
     const surgeon = staff.get(s.rosterKey);
     const room = theatres.get(s.theatre);
@@ -73,7 +75,9 @@ export function build(state, design = state.design) {
     const planned = bookings.reduce((sum, b) => sum + b.minutes, 0);
     const start = s.day - state.clock;
     const availability = Boolean(surgeon?.available && room?.working);
-    return { ...s, date: dateAt(s.day), leadDays: start, staff: surgeon?.id ?? null, availability, site: room?.site ?? null,
+    const offer = offers.get(s.id);
+    return { ...s, date: dateAt(s.day), leadDays:start, staff:surgeon?.id ?? null, availability, site:room?.site ?? null, offer,
+      allocationStatus:offer ? 'On Offer' : s.status ?? 'Active',
       equipment: room?.equipment ?? [], beds: bedGroup?.capacity ?? 0, booked: bookings.length, planned,
       usedBeds, review: start < 0 ? null : start <= 14 ? 2 : start <= 28 ? 4 : start <= 42 ? 6 : null,
       issues: [!surgeon?.available && '担当医不在', !room?.working && '設備停止', room?.working && !bedGroup?.capacity && '病床在庫なし',
@@ -125,6 +129,7 @@ export function constraint(row, session, reserved = [], state) {
   if (!session) return '対象Objectが見つかりません';
   const pathIssue = bookingPathIssue(row, state);
   if (pathIssue) return pathIssue;
+  if (session.offer) return '振替処理中のセッションには予約できません';
   if (!session.availability || session.leadDays < 0 || session.leadDays > 84) return '手術室・担当医・日程の条件を満たしません';
   if (row.specialty !== session.specialty.toLowerCase() || row.consultant !== session.staff) return '診療科または担当医が一致しません';
   if (state.clock + session.leadDays < row.pendingUntil) return '患者都合による待機期間内です';
@@ -160,7 +165,7 @@ export function compare(state, view, days) {
   ];
   return options.map(([id, label, ranking]) => {
     const data = id === 'before' ? legacy : view;
-    const sessions = data.sessions.filter(s => s.leadDays >= 0 && s.leadDays <= days);
+    const sessions = data.sessions.filter(s => s.leadDays >= 0 && s.leadDays <= days && !s.offer);
     const trial = { ...state, bookings: [...state.bookings] };
     const used = new Set(state.bookings.filter(b => ['booked', 'completed'].includes(b.status)).map(b => b.pathway));
     let booked = 0;

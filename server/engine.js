@@ -4,13 +4,15 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { bookingRequestReasons, dateAt, initialDesign, initialState, roleLabels, sources } from './data.js';
 import { bookingIssue, bookingPathIssue, build, compare, constraint, currentRows, metrics, suggest } from './pipeline.js';
+import { activeOffer, canOffer, offerConsultants, transferredSession } from './theatre.js';
 
 export const grants = {
   run: ['fde'], design: ['fde'], edit: ['fde', 'quality'], scenario: ['fde', 'manager'],
   advance: ['fde', 'manager'], save: ['fde', 'ds', 'manager'], restore: ['fde', 'manager'], reset: ['fde'],
   alert: ['clinician', 'quality'], requestChange: ['clinician', 'scheduler'], apply: ['quality'], review: ['clinician'], book: ['scheduler'],
   declineRequest: ['scheduler'],
-  theatreReview: ['scheduler', 'manager'], cancel: ['scheduler', 'manager'], complete: ['manager'],
+  theatreReview: ['scheduler', 'manager'], offerTheatre: ['scheduler', 'manager'], approveTheatre: ['manager'],
+  applyTheatre: ['scheduler', 'manager'], dismissTheatre: ['scheduler', 'manager'], cancel: ['scheduler', 'manager'], complete: ['manager'],
   set: ['fde', 'ds', 'scheduler', 'quality', 'manager', 'clinician'], project: ['fde'],
   function: ['fde', 'ds', 'scheduler', 'quality', 'manager', 'clinician', 'observer'],
   decision: ['ds', 'fde'], ai: ['fde', 'ds', 'scheduler', 'clinician', 'quality', 'manager'],
@@ -115,6 +117,13 @@ function sync(state, emit) {
       entry.status = 'confirmed';
       emit('writeback', 'EPRの再取込で変更を照合', { id: entry.id, before: 'applied', after: 'confirmed' });
     }
+  }
+  for (const offer of (state.offers ?? []).filter(item => item.status === 'applied')) {
+    const row = state.feed.raw.sessions.find(item => item.id === offer.session);
+    if (!row || row.rosterKey !== offer.assignee.rosterKey || row.specialty !== offer.assignee.specialty || row.status !== transferredSession) continue;
+    offer.status = 'confirmed';
+    offer.confirmedOn = dateAt(state.clock);
+    emit('writeback', '手術台帳から振替の反映を照合', { id:offer.id, session:offer.session, before:'applied', after:'confirmed', sourceTrace:offer.lastTrace });
   }
   const view = build(state);
   emit('pipeline', '行の選択・ID照合・Pre-op 期限評価', { input: state.feed.raw.epr.length, design: state.design });
@@ -350,6 +359,59 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
       state.review[id][session.review] = { role, clock: state.clock, issues: session.issues };
       emit('operations', 'Theatre Actions · レビューを記録', state.review[id][session.review]);
       break;
+    case 'offerTheatre': {
+      const record = state.raw.sessions.find(row => row.id === id);
+      requireRule(canOffer(state, record), '今後12週間の予約のないセッションを選択してください');
+      const { scope, comment } = command;
+      requireRule(['same', 'any'].includes(scope), '振替先の範囲を選んでください', 400);
+      requireRule(comment === undefined || typeof comment === 'string' && comment.length <= 500, 'コメントは500文字以内です', 400);
+      state.offers ??= [];
+      requireRule(!state.offers.some(offer => offer.session === id && activeOffer(offer)), '処理中の振替依頼があります');
+      const offer = { id:randomUUID(), session:id, scope, specialty:record.specialty, rosterKey:record.rosterKey,
+        status:'offered', actor:role, initiatedOn:dateAt(state.clock), comment:comment?.trim(), lastTrace:traceId };
+      state.offers.push(offer);
+      output.result = { offer:offer.id };
+      emit('operations', '振替依頼を Available Sessions に公開', { id:offer.id, session:id, scope, specialty:offer.specialty });
+      break;
+    }
+    case 'approveTheatre':
+    case 'applyTheatre':
+    case 'dismissTheatre': {
+      const offer = state.offers?.find(row => row.id === id);
+      const before = offer?.status;
+      const expected = kind === 'approveTheatre' ? ['offered'] : kind === 'applyTheatre' ? ['approved'] : ['offered', 'approved'];
+      requireRule(expected.includes(before), 'この状態の振替依頼には操作できません');
+      const sourceTrace = offer.lastTrace;
+      if (kind === 'dismissTheatre') {
+        offer.status = 'dismissed';
+      } else {
+        const record = state.raw.sessions.find(row => row.id === offer.session);
+        requireRule(record?.rosterKey === offer.rosterKey && record.specialty === offer.specialty, '元の手術台帳が変わりました');
+        const consultant = kind === 'approveTheatre' ? command.consultant : offer.assignee.id;
+        const staff = offerConsultants(state, record, offer).find(member => member.id === consultant);
+        emit('function', '利用可能な振替先を検証', { session:record.id, consultant, eligible:Boolean(staff) });
+        requireRule(staff, '担当医・診療科・手術室の現在の条件で振替できません');
+        if (kind === 'approveTheatre') {
+          offer.assignee = { id:staff.id, specialty:staff.specialty, rosterKey:staff.rosterKey };
+          offer.status = 'approved';
+        } else {
+          const original = { specialty:record.specialty, rosterKey:record.rosterKey, status:record.status ?? 'Active' };
+          const changes = { specialty:staff.specialty, rosterKey:staff.rosterKey, status:transferredSession };
+          Object.assign(record, changes);
+          offer.status = 'applied';
+          state.pending.push(traceId);
+          for (const request of state.requests) {
+            if (request.session === record.id && request.status === 'reviewed') request.status = 'superseded';
+          }
+          emit('writeback', '模擬手術台帳に新しい配分を適用', { session:record.id, before:original, after:changes });
+          emit('legacy', '手術台帳更新済み · 再取込待ち', { session:record.id });
+        }
+      }
+      offer.lastTrace = traceId;
+      offer.updatedBy = role;
+      emit('operations', '手術枠の振替状態を更新', { id, session:offer.session, before, after:offer.status, sourceTrace });
+      break;
+    }
     case 'cancel':
     case 'complete': {
       const booking = state.bookings.find(b => b.id === id && b.status === 'booked');
@@ -410,6 +472,7 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
       const snapshot = repository.snapshot(id);
       requireRule(snapshot, '保存済み実験が見つかりません', 404);
       Object.assign(state, snapshot);
+      state.offers = snapshot.offers ?? [];
       emit('governance', '実験スナップショットを復元', { name: id });
       break;
     }
@@ -459,17 +522,18 @@ export class Lab {
     const output = {};
     const result = this.transact(command.kind, role, (state, emit, traceId) => {
       requireRule(command.revision === this.revision, '他の操作が反映されました。最新状態からやり直してください');
-      if (['alert','requestChange','apply','review','book','declineRequest','theatreReview','cancel','complete'].includes(command.kind)) {
+      if (['alert','requestChange','apply','review','book','declineRequest','theatreReview','offerTheatre','approveTheatre','applyTheatre','dismissTheatre','cancel','complete'].includes(command.kind)) {
         emit('action', 'Actionの適用条件を評価', { kind: command.kind, id: command.id, session: command.session });
       }
       const view = applyCommand(state, this.view, command, role, emit, this, traceId, output);
       if (['run', 'advance'].includes(command.kind)) {
         const before = new Map(this.view.sessions.map(session => [session.id, session]));
+        const allocation = ({ availability, beds, staff, specialty, offer }) => ({ availability, beds, staff, specialty, offer:offer?.status ?? null });
         const changes = view.sessions.flatMap(session => {
           const prior = before.get(session.id);
-          return prior && (prior.availability !== session.availability || prior.beds !== session.beds) ?
-            [{ id: session.id, before: { availability: prior.availability, beds: prior.beds },
-              after: { availability: session.availability, beds: session.beds } }] : [];
+          return prior && (prior.availability !== session.availability || prior.beds !== session.beds ||
+            prior.staff !== session.staff || prior.specialty !== session.specialty || prior.offer?.status !== session.offer?.status) ?
+            [{ id:session.id, before:allocation(prior), after:allocation(session) }] : [];
         });
         if (changes.length) emit('operations', '影響を受けた手術セッション', changes);
       }
@@ -574,9 +638,16 @@ export class Lab {
       case 'requests':
         rows = state.requests.slice().reverse().map(request => this.requestView(request));
         break;
+      case 'offers':
+        rows = (state.offers ?? []).slice().reverse().filter(offer => filter === 'all' || activeOffer(offer))
+          .map(offer => ({ ...offer, proposedSpecialty:offer.assignee?.specialty }));
+        break;
       case 'theatreActions':
-        rows = Object.entries(state.review).flatMap(([session, reviews]) => Object.entries(reviews)
-          .map(([week, entry]) => ({ id: session + '-' + week, session, week, ...entry })));
+        rows = [
+          ...(state.offers ?? []).slice().reverse().map(offer => ({ ...offer, type:'振替依頼', role:offer.actor, kind:'offer' })),
+          ...Object.entries(state.review).flatMap(([session, reviews]) => Object.entries(reviews)
+            .map(([week, entry]) => ({ id:session + '-' + week, session, week, type:'6-4-2レビュー', ...entry }))),
+        ];
         break;
       case 'traces': {
         const onlyFailed = filter === 'failure';
@@ -594,6 +665,15 @@ export class Lab {
   }
 
   detail(kind, id) {
+    if (kind === 'offer') {
+      const offer = this.state.offers?.find(row => row.id === id);
+      if (!offer) return null;
+      const session = this.view.sessions.find(row => row.id === offer.session);
+      const source = this.state.raw.sessions.find(row => row.id === offer.session);
+      const staff = offer.status === 'offered' ? offerConsultants(this.state, source, offer) : [];
+      return { ...offer, currentStaff:session.staff, currentSpecialty:session.specialty, date:session.date, theatre:session.theatre,
+        consultants:staff.map(({ id, specialty }) => ({ id, specialty })) };
+    }
     if (kind === 'request') {
       const request = this.state.requests.find(row => row.id === id);
       return request && this.requestView(request);
@@ -608,7 +688,7 @@ export class Lab {
     }
     if (kind === 'session') {
       const s = this.view.sessions.find(row => row.id === id);
-      return s && { ...s, suggested: suggest(this.view.pathways, s, this.state),
+      return s && { ...s, canOffer:canOffer(this.state, s) && !s.offer, suggested:suggest(this.view.pathways, s, this.state),
         reviews: this.state.review[id] ?? {}, bookings: this.state.bookings.filter(b => b.session === id),
         requests: this.state.requests.filter(r => r.session === id).map(r => this.requestView(r)) };
     }
