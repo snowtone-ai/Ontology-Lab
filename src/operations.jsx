@@ -212,6 +212,7 @@ export function SessionDetail({ id, ctx, initialPath }) {
     <p>{session.date} · {session.slot} · {session.theatre}</p>
     <dl className="facts">
       <div><dt>担当医</dt><dd>{session.staff ?? '未照合'}</dd></div>
+      {session.anaesthesia.required && <div><dt>麻酔担当</dt><dd>{session.anaesthesia.assigned.join(' / ') || '未配置'}</dd></div>}
       <div><dt>残り時間</dt><dd>{session.minutes - session.planned}分</dd></div>
       <div><dt>病床枠</dt><dd>{Math.max(0, session.beds - session.usedBeds)}床</dd></div>
       <div><dt>レビュー</dt><dd>{session.review ? session.review + '週' : '対象外'}</dd></div>

@@ -1,5 +1,5 @@
 import { dateAt, initialDesign } from './data.js';
-import { staffAvailability } from './roster.js';
+import { reservedAnaesthetists, staffAvailability } from './roster.js';
 import { activeOffer } from './theatre.js';
 
 export function currentRows(rows) {
@@ -63,6 +63,8 @@ export function build(state, design = state.design) {
   }
   const staff = new Map(raw.staff.map(s => [s.rosterKey, s]));
   const leaveByStaff = Map.groupBy(raw.staffLeave ?? [], row => row.care_professional_id);
+  const anaesthetists = new Map((raw.anaesthetists ?? []).map(member => [member.id, member]));
+  const sameDay = Map.groupBy(raw.sessions, row => row.day);
   const theatres = new Map(raw.theatres.map(r => [r.id, r]));
   const beds = new Map(raw.beds.map(b => [b.id, b]));
   const bySession = Map.groupBy(state.bookings.filter(b => b.status === 'booked'), b => b.session);
@@ -77,14 +79,19 @@ export function build(state, design = state.design) {
     const planned = bookings.reduce((sum, b) => sum + b.minutes, 0);
     const start = s.day - state.clock;
     const staffing = staffAvailability(surgeon, s, leaveByStaff.get(surgeon?.id));
-    const availability = Boolean(staffing.available && room?.working);
+    const assigned = s.anaesthetist_ids ?? [];
+    const reserved = s.anaesthetist_required ? reservedAnaesthetists(s, sameDay.get(s.day)) : null;
+    const covered = !reserved || assigned.some(id => anaesthetists.get(id)?.available && !reserved.has(id));
+    const anaesthesia = { required:Boolean(s.anaesthetist_required), assigned, covered };
+    const anaesthesiaIssue = !covered && (assigned.length ? '配置した麻酔担当が勤務不可または二重割当' : '必要な麻酔担当が未配置');
+    const availability = Boolean(staffing.available && room?.working && covered);
     const offer = offers.get(s.id);
     return { ...s, date: dateAt(s.day), leadDays:start, staff:surgeon?.id ?? null, availability, site:room?.site ?? null, offer,
-      allocationStatus:offer ? 'On Offer' : s.status ?? 'Active', consultantLeave:staffing.leave ?? null,
+      allocationStatus:offer ? 'On Offer' : s.status ?? 'Active', consultantLeave:staffing.leave ?? null, anaesthesia,
       equipment: room?.equipment ?? [], beds: bedGroup?.capacity ?? 0, booked: bookings.length, planned,
       usedBeds, review: start < 0 ? null : start <= 14 ? 2 : start <= 28 ? 4 : start <= 42 ? 6 : null,
       issues: [!staffing.available && (staffing.leave ? '担当医がこの時間帯に不在' : '担当医不在'),
-        !room?.working && '設備停止', room?.working && !bedGroup?.capacity && '病床在庫なし',
+        anaesthesiaIssue, !room?.working && '設備停止', room?.working && !bedGroup?.capacity && '病床在庫なし',
         usedBeds > (bedGroup?.capacity ?? 0) && '入院予約数が病床枠を超過',
         start >= 0 && start <= 42 && planned < s.minutes * .65 && '利用時間が少ない'].filter(Boolean) };
   });
@@ -112,6 +119,7 @@ export function metrics(view, state) {
 }
 
 export function bookingIssue(booking, session) {
+  if (session?.anaesthesia?.covered === false) return '必要な麻酔担当を確保できません';
   if (!session?.availability) return '手術室または担当医が利用できません';
   if (booking.overnight && session.usedBeds > session.beds) return '入院予約数が病床枠を超えています';
   return null;
@@ -135,6 +143,7 @@ export function constraint(row, session, reserved = [], state) {
   const pathIssue = bookingPathIssue(row, state);
   if (pathIssue) return pathIssue;
   if (session.offer) return '振替処理中のセッションには予約できません';
+  if (!session.anaesthesia.covered) return '必要な麻酔担当を確保できません';
   if (!session.availability || session.leadDays < 0 || session.leadDays > 84) return '手術室・担当医・日程の条件を満たしません';
   if (row.specialty !== session.specialty.toLowerCase() || row.consultant !== session.staff) return '診療科または担当医が一致しません';
   if (state.clock + session.leadDays < row.pendingUntil) return '患者都合による待機期間内です';

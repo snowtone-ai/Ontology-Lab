@@ -11,7 +11,8 @@ const fieldWork = [
   ['4', '一覧の修正と予約を戻す', 'Data quality / Theatre operations', '待機リスト検証の判断は品質担当へ伝え、元のEPRで追認する。予約担当は予約・取消を台帳に反映する。', 'staff'],
 ];
 const scenarioTypes = [
-  ['absence', '医師の欠勤', 'staff'], ['leave', '時間帯を指定した休暇', 'staff'], ['failure', '設備故障', 'theatres'], ['beds', '病床不足', 'beds'],
+  ['absence', '医師の欠勤', 'staff'], ['leave', '時間帯を指定した休暇', 'staff'], ['anaesthetistAbsence', '麻酔担当の欠勤', 'anaesthetists'],
+  ['failure', '設備故障', 'theatres'], ['beds', '病床不足', 'beds'],
   ['surge', '需要増', null], ['mismatch', '患者IDの照合失敗', 'preop'], ['delay', '取込遅延', null],
 ];
 
@@ -127,6 +128,7 @@ export function DataMode({ ctx, plain = false }) {
     epr: ['優先度', [['P2','P2'],['P3','P3'],['P4','P4']], row?.priority],
     preop: ['評価', [[true,'済'],[false,'未完了']], row?.ready],
     staff: ['勤務状態', [[true,'勤務可'],[false,'欠勤']], row?.available],
+    anaesthetists: ['勤務状態', [[true,'勤務可'],[false,'欠勤']], row?.available],
     theatres: ['設備状態', [[true,'稼働'],[false,'停止']], row?.working],
     beds: ['病床枠', Array.from({ length: 13 }, (_, i) => [i, i + '床']), row?.capacity],
   }[table];
@@ -151,7 +153,8 @@ export function DataMode({ ctx, plain = false }) {
           change={v => ctx.act({ kind:'edit', table, id:selected, value:edit[1].find(([value]) => String(value) === v)[0] })} /></label>}</>
           : <p className="muted">探索する行を選択してください。</p>}
         <div className="actions"><Button icon="cloud-download" onClick={() => ctx.act({ kind:'run' })}>パイプライン取込</Button>
-          <EvidenceButton id={table === 'staffLeave' ? 'staffLeave' : table === 'sessions' || table === 'staff' ? 'inputSpec' : 'synthetic'} open={ctx.openEvidence} /></div>
+          <EvidenceButton id={table === 'staffLeave' ? 'staffLeave' : table === 'anaesthetists' ? 'careProfessional' :
+            table === 'sessions' || table === 'staff' ? 'inputSpec' : 'synthetic'} open={ctx.openEvidence} /></div>
       </aside>
     </div>
   </>;

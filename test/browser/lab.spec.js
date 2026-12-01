@@ -215,6 +215,7 @@ test('offers a session, approves a different specialty, and observes the source 
 });
 
 test('assigns a theatre task, hands it off, and resolves it against a booked case', async ({ page, request }, testInfo) => {
+  test.setTimeout(60000);
   const summary = await (await request.get('/api/summary')).json();
   const reset = await request.post('/api/command', { data:{ kind:'reset', role:'fde', revision:summary.revision } });
   expect(reset.ok()).toBeTruthy();
@@ -261,6 +262,41 @@ test('assigns a theatre task, hands it off, and resolves it against a booked cas
   await page.screenshot({ path:testInfo.outputPath('theatre-task-resolved.png') });
   await detail.getByRole('button', { name:'対応のTrace' }).last().click();
   await expect(page.getByRole('heading', { name:'関連トレース' })).toBeVisible();
+  await page.goto('/#world');
+  await role(page, 'fde');
+  await page.getByLabel('シナリオ', { exact:true }).selectOption('anaesthetistAbsence');
+  await page.getByLabel('対象ID', { exact:true }).selectOption('AN-1');
+  await page.getByRole('button', { name:'適用', exact:true }).click();
+  await success(page);
+  await page.getByRole('button', { name:'取込', exact:true }).click();
+  await success(page);
+  await page.goto('/#operations/sessions/L-001');
+  await expect(detail.getByText('要対応', { exact:true })).toBeVisible();
+  await expect(detail.getByText('AN-1', { exact:true })).toBeVisible();
+  await role(page, 'scheduler');
+  await detail.getByRole('button', { name:'手術枠の課題を追加' }).click();
+  await dialog.getByLabel('課題の種類', { exact:true }).selectOption('anaesthetist');
+  await dialog.getByLabel('依頼内容').fill('欠勤を確認。代わりの麻酔担当を配置する');
+  await dialog.getByRole('button', { name:'課題を割り当てる' }).click();
+  await detail.getByLabel('課題の操作').selectOption('resolve');
+  const available = detail.getByLabel('配置する麻酔担当', { exact:true });
+  await expect(available.locator('option')).toHaveText(['選択…', 'AN-4']);
+  await available.selectOption('AN-4');
+  await detail.getByLabel('対応コメント').fill('空いている麻酔担当の勤務を確認');
+  await detail.getByRole('button', { name:'解決して閉じる' }).click();
+  await expect(detail.getByText('AN-4 · 取込待ち', { exact:true })).toBeVisible();
+  const taskUrl = page.url();
+  await detail.getByRole('button', { name:'元の手術台帳', exact:true }).click();
+  await expect(page.getByRole('complementary').filter({ has:page.getByRole('heading', { name:'元レコード' }) }).locator('pre')).toContainText('"AN-4"');
+  await role(page, 'fde');
+  await page.getByRole('button', { name:'パイプライン取込', exact:true }).click();
+  await success(page);
+  await page.goto(taskUrl);
+  await expect(detail.getByText('AN-4 · 取込照合済み', { exact:true })).toBeVisible();
+  await page.screenshot({ path:testInfo.outputPath('anaesthetist-assignment.png'), animations:'disabled' });
+  await detail.getByRole('button', { name:'セッションを開く', exact:true }).click();
+  await expect(detail.getByText('AN-4', { exact:true })).toBeVisible();
+  await expect(detail.getByText('稼働可', { exact:true })).toBeVisible();
 });
 
 test('repairs a foreign-key link and uses it in a Workshop Action through EPR reconciliation', async ({ page }, testInfo) => {

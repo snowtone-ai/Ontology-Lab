@@ -66,6 +66,7 @@ function DiaryDetail({ id, ctx }) {
     <dl className="facts">
       <div><dt>拠点</dt><dd>{session.site ?? '未照合'}</dd></div>
       <div><dt>担当医</dt><dd>{session.staff ?? '未照合'}</dd></div>
+      {session.anaesthesia.required && <div><dt>麻酔担当</dt><dd>{session.anaesthesia.assigned.join(' / ') || '未配置'}</dd></div>}
       {session.consultantLeave && <div><dt>確定した担当医の休暇</dt><dd>
         {session.consultantLeave.leave_start_time.slice(11)}–{session.consultantLeave.leave_end_time.slice(11)}
         {' '}<Button variant="minimal" size="small" icon="database"

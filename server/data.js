@@ -6,6 +6,10 @@ export const initialDesign = {
   patientLabel: 'Patient', pathwayLabel: 'RTT Pathway', linkReadiness: true,
 };
 export const dayZero = '2026-03-31';
+export const demoAnaesthetists = () => Array.from({ length:4 }, (_, index) => ({
+  id:'AN-' + (index + 1), role:'Anaesthetist', available:true,
+}));
+
 export function dateAt(day) {
   return new Date(Date.parse(dayZero) + day * 86_400_000).toISOString().slice(0, 10);
 }
@@ -24,6 +28,7 @@ export function cohort(seed = 642, size = 4200) {
   const staff = specialties.flatMap((specialty, i) => Array.from({ length: 5 }, (_, j) => ({
     id: 'ST-' + (i * 5 + j + 1), rosterKey: 'R-' + (810 + i * 5 + j), specialty, available: true,
   })));
+  const anaesthetists = demoAnaesthetists();
   const theatres = Array.from({ length: 6 }, (_, i) => ({
     id: 'TH-' + (i + 1), site: i < 4 ? 'Riverside' : 'North Annex',
     equipment: i % 2 ? ['standard', 'scope'] : ['standard', 'implant'], working: true,
@@ -62,9 +67,10 @@ export function cohort(seed = 642, size = 4200) {
     const member = staff[specialties.indexOf(specialty) * 5 + Math.floor(i / 6) % 5];
     return { id: 'L-' + String(i + 1).padStart(3, '0'), day: 2 + Math.floor(i / 6) + Math.floor(i / 30) * 2,
       slot: i % 2 ? 'PM' : 'AM', theatre: theatre.id, bedGroup: beds[i % beds.length].id,
-      specialty, rosterKey: member.rosterKey, minutes: i % 5 ? 240 : 210 };
+      specialty, rosterKey: member.rosterKey, minutes: i % 5 ? 240 : 210,
+      anaesthetist_required:i % 6 < 5, anaesthetist_ids:i % 6 < 5 ? [anaesthetists[Math.floor(i % 6 / 2)].id] : [] };
   });
-  return { patients, epr, preop, staff, staffLeave:[], theatres, beds, sessions };
+  return { patients, epr, preop, staff, staffLeave:[], anaesthetists, theatres, beds, sessions };
 }
 
 export function initialState(seed, size) {
@@ -81,6 +87,7 @@ export const sources = {
   preop: { name: 'Pre-op assessment', owner: 'POA nursing', cadence: '30分（Lab）', key: 'row / pathway / POA ID' },
   staff: { name: 'Staff roster', owner: 'Theatre workforce', cadence: '15分（Lab）', key: 'id / rosterKey' },
   staffLeave: { name: 'Staff absence diary', owner: 'Theatre workforce', cadence: '変更時（Lab）', key: 'id / care_professional_id' },
+  anaesthetists: { name: 'Anaesthetist roster', owner: 'Theatre workforce', cadence: '変更時（Lab）', key: 'id' },
   theatres: { name: 'Theatre equipment', owner: 'Theatre operations', cadence: '変更時（Lab）', key: 'id' },
   beds: { name: 'Bed capacity', owner: 'Site operations', cadence: 'シフト時（Lab）', key: 'id' },
   sessions: { name: 'Theatre planning workbook', owner: 'Booking office', cadence: '日次（Lab）', key: 'id / rosterKey / theatre' },

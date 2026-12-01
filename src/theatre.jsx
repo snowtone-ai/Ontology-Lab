@@ -7,6 +7,7 @@ const scopeLabels = { same:'同じ診療科', any:'全診療科' };
 const offerStatus = offer => offer.status === 'applied' ? '手術台帳更新済み' : <Status value={offer.status} />;
 const taskInitial = { type:'cases', assignee:'scheduler', comment:'' };
 const taskOperations = { comment:'コメントを追加', resolve:'解決して閉じる', dismiss:'却下して閉じる', followup:'閉じてフォローアップ' };
+const assignmentStatuses = { pending:'取込待ち', confirmed:'取込照合済み', unavailable:'取込時に勤務不可' };
 
 export function TaskStatus({ status }) {
   return status === 'dismissed' ? <Tag minimal>却下済み</Tag> : <Status value={status} />;
@@ -14,7 +15,7 @@ export function TaskStatus({ status }) {
 
 function TaskFields({ task, change, roles }) {
   return <>
-    <label className="field">課題の種類<HTMLSelect fill value={task.type} onChange={e => change({ ...task, type:e.target.value })}
+    <label className="field">課題の種類<HTMLSelect fill aria-label="課題の種類" value={task.type} onChange={e => change({ ...task, type:e.target.value })}
       options={Object.entries(theatreTaskTypes).map(([value,label]) => ({value,label}))} /></label>
     <label className="field">課題の担当<HTMLSelect fill value={task.assignee} onChange={e => change({ ...task, assignee:e.target.value })}
       options={theatreTaskAssignees.map(value => ({value,label:roles[value]}))} /></label>
@@ -52,12 +53,15 @@ export function TaskDetail({ id, ctx }) {
   const [operation, setOperation] = useState('comment');
   const [comment, setComment] = useState('');
   const [booking, setBooking] = useState('');
+  const [anaesthetist, setAnaesthetist] = useState('');
   const [followup, setFollowup] = useState(taskInitial);
   if (!task) return <Loading error={error} />;
   const roles = ctx.summary.roles;
   const canUpdate = ctx.role === task.assignee || ctx.role === 'manager';
   const needsBooking = task.type === 'cases' && operation === 'resolve';
+  const needsAnaesthetist = task.type === 'anaesthetist' && operation === 'resolve';
   const validBooking = task.bookings.some(row => row.id === booking);
+  const validAnaesthetist = task.anaesthetists.includes(anaesthetist);
   return <>
     <div className="detail-caption"><span className="eyebrow">Theatre Actions</span><TaskStatus status={task.status} /></div>
     <h2>{theatreTaskTypes[task.type]}</h2>
@@ -65,6 +69,7 @@ export function TaskDetail({ id, ctx }) {
       <div><dt>手術枠</dt><dd>{task.session}</dd></div><div><dt>担当</dt><dd>{roles[task.assignee]}</dd></div>
       <div><dt>作成日</dt><dd>{task.initiatedOn}</dd></div>
       {task.bookedPathway && <div><dt>追加した症例</dt><dd>{task.bookedPathway}</dd></div>}
+      {task.assignment && <div><dt>麻酔担当</dt><dd>{task.assignment.id} · {assignmentStatuses[task.assignment.status]}</dd></div>}
     </dl>
     <div className="section-title"><h3>対応履歴</h3></div>
     <ul className="history-list">{task.history.map(({ role, operation, date, comment, trace }) => <li key={trace}>
@@ -79,10 +84,15 @@ export function TaskDetail({ id, ctx }) {
       {needsBooking && (task.bookings.length ? <label className="field">追加した症例<HTMLSelect fill value={validBooking ? booking : ''}
         options={[{value:'',label:'選択…'}, ...task.bookings.map(({ id, pathway }) => ({value:id,label:pathway}))]}
         onChange={e => setBooking(e.target.value)} /></label> : <p className="muted">解決するには、セッションから症例を予約してください。</p>)}
+      {needsAnaesthetist && (task.anaesthetists.length ? <label className="field">配置する麻酔担当
+        <HTMLSelect fill aria-label="配置する麻酔担当" value={validAnaesthetist ? anaesthetist : ''}
+          options={[{value:'',label:'選択…'}, ...task.anaesthetists.map(value => ({value,label:value}))]}
+          onChange={e => setAnaesthetist(e.target.value)} /></label> : <p className="muted">現在選べる麻酔担当はいません。</p>)}
       {operation === 'followup' && <fieldset><legend>フォローアップ先</legend><TaskFields task={followup} change={setFollowup} roles={roles} /></fieldset>}
-      <div className="actions"><Button intent="primary" disabled={ctx.busy || !comment.trim() || needsBooking && !validBooking || operation === 'followup' && !followup.comment.trim()}
+      <div className="actions"><Button intent="primary" disabled={ctx.busy || !comment.trim() || needsBooking && !validBooking ||
+        needsAnaesthetist && !validAnaesthetist || operation === 'followup' && !followup.comment.trim()}
         onClick={async () => {
-          const result = await ctx.act({ kind:'updateTheatreTask', id, operation, comment, booking, followup });
+          const result = await ctx.act({ kind:'updateTheatreTask', id, operation, comment, booking, anaesthetist, followup });
           if (!result) return;
           setComment(current => current === comment ? '' : current);
           if (result.result?.task) ctx.navigate('operations', 'theatreActions', result.result.task);
@@ -90,6 +100,7 @@ export function TaskDetail({ id, ctx }) {
     </> : <p className="muted">更新できる担当は {roles[task.assignee]} と運用管理者です。</p>)}
     <div className="detail-foot">
       <Button size="small" variant="minimal" onClick={() => ctx.navigate('operations', 'sessions', task.session)}>セッションを開く</Button>
+      {task.assignment && <Button size="small" variant="minimal" icon="database" onClick={() => ctx.navigate('data', 'sessions', task.session)}>元の手術台帳</Button>}
       {task.parent && <Button size="small" variant="minimal" onClick={() => ctx.navigate('operations', 'theatreActions', task.parent)}>元の課題を開く</Button>}
       {task.followup && <Button size="small" variant="minimal" onClick={() => ctx.navigate('operations', 'theatreActions', task.followup)}>フォローアップを開く</Button>}
       <EvidenceButton id="theatreSop" open={ctx.openEvidence} />

@@ -14,3 +14,8 @@ export function staffAvailability(member, session, leaveRows) {
     row.leave_start_time < end && row.leave_end_time > start);
   return { available:Boolean(member.available && !leave), leave };
 }
+
+export function reservedAnaesthetists(session, sessions) {
+  return new Set(sessions.filter(row => row.id !== session.id && row.day === session.day && row.slot === session.slot)
+    .flatMap(row => row.anaesthetist_ids ?? []));
+}

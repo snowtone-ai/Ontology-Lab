@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { bookingRequestReasons, dateAt, initialDesign, initialState, roleLabels, sources } from './data.js';
+import { bookingRequestReasons, dateAt, demoAnaesthetists, initialDesign, initialState, roleLabels, sources } from './data.js';
 import { builtInTypes, ontologyColumns, ontologyIndex, ontologyLink, ontologyObject, ontologyRows, ontologySources } from './ontology.js';
 import { bookingIssue, bookingPathIssue, build, compare, constraint, currentRows, metrics, suggest } from './pipeline.js';
+import { reservedAnaesthetists } from './roster.js';
 import { activeOffer, canOffer, offerConsultants, theatreTaskAssignees, theatreTaskTypes, transferredSession } from './theatre.js';
 
 export const grants = {
@@ -126,8 +127,8 @@ function seededState(seed, size) {
 
 function rowPatch(state, command) {
   const table = command.table;
-  requireRule(['epr', 'preop', 'staff', 'theatres', 'beds'].includes(table), '更新可能なソースを指定してください', 400);
-  const row = state.raw[table].find(r => (r.row ?? r.id) === command.id);
+  requireRule(['epr', 'preop', 'staff', 'anaesthetists', 'theatres', 'beds'].includes(table), '更新可能なソースを指定してください', 400);
+  const row = state.raw[table]?.find(r => (r.row ?? r.id) === command.id);
   requireRule(row, 'ソース行が見つかりません', 404);
   const before = { ...row };
   switch (table) {
@@ -142,9 +143,10 @@ function rowPatch(state, command) {
       row.updated = state.clock * 1440;
       break;
     case 'staff':
+    case 'anaesthetists':
     case 'theatres':
       requireRule(typeof command.value === 'boolean', '利用可否を指定してください', 400);
-      row[table === 'staff' ? 'available' : 'working'] = command.value;
+      row[table === 'theatres' ? 'working' : 'available'] = command.value;
       break;
     case 'beds':
       requireRule(Number.isInteger(command.value) && command.value >= 0 && command.value <= 12, '病床数は0〜12です', 400);
@@ -164,6 +166,13 @@ function traceRegisteredOntology(state, view, emit) {
   if (state.linkTypes?.length) emit('ontology', '登録した型の外部キーを照合', state.linkTypes.map(link => ({
     ...link, ...ontologyLink(state, view, link).stats,
   })));
+}
+
+function anaesthetistOptions(state, session) {
+  if (!session || session.day < state.clock || session.day > state.clock + 84) return [];
+  if (state.theatreTasks?.some(task => task.session === session.id && task.assignment?.status === 'pending')) return [];
+  const reserved = reservedAnaesthetists(session, state.raw.sessions);
+  return (state.raw.anaesthetists ?? demoAnaesthetists()).filter(member => member.available && !reserved.has(member.id));
 }
 
 function sync(state, emit) {
@@ -192,8 +201,16 @@ function sync(state, emit) {
     emit('writeback', '手術台帳から振替の反映を照合', { id:offer.id, session:offer.session, before:'applied', after:'confirmed', sourceTrace:offer.lastTrace });
   }
   const view = build(state);
+  for (const task of (state.theatreTasks ?? []).filter(row => row.assignment?.status === 'pending')) {
+    const { id, status, trace } = task.assignment;
+    const coverage = view.sessions.find(row => row.id === task.session)?.anaesthesia;
+    task.assignment.status = coverage?.covered && coverage.assigned.includes(id) ? 'confirmed' : 'unavailable';
+    emit('writeback', '再取込で麻酔担当の配置を照合', { id:task.id, session:task.session, anaesthetist:id, before:status,
+      after:task.assignment.status, sourceTrace:trace });
+  }
   emit('pipeline', '行の選択・ID照合・評価期限と勤務の照合', {
-    input: state.feed.raw.epr.length, staffLeave:state.feed.raw.staffLeave?.length ?? 0, design: state.design });
+    input: state.feed.raw.epr.length, staffLeave:state.feed.raw.staffLeave?.length ?? 0,
+    anaesthetists:state.feed.raw.anaesthetists?.length ?? 0, design: state.design });
   emit('dataset', '正規化済みデータセット更新', view.counts);
   emit('ontology', 'Object と Link の再構築', { pathways: view.pathways.length, sessions: view.sessions.length, alerts: view.alerts.length });
   traceRegisteredOntology(state, view, emit);
@@ -272,10 +289,10 @@ function scenario(state, command, emit) {
     emit('legacy', 'Pre-opの患者キー', { id, before, after: { ...row } });
     return;
   }
-  requireRule(['absence', 'failure', 'beds'].includes(type), 'シナリオを指定してください', 400);
+  requireRule(['absence', 'anaesthetistAbsence', 'failure', 'beds'].includes(type), 'シナリオを指定してください', 400);
   if (!value && !active) return;
-  const table = { absence: 'staff', failure: 'theatres', beds: 'beds' }[type];
-  const field = { absence: 'available', failure: 'working', beds: 'capacity' }[type];
+  const table = { absence:'staff', anaesthetistAbsence:'anaesthetists', failure:'theatres', beds:'beds' }[type];
+  const field = { absence:'available', anaesthetistAbsence:'available', failure:'working', beds:'capacity' }[type];
   const change = rowPatch(state, { table, id, value: value ? (type === 'beds' ? 0 : false) : state.scenarios[key] });
   if (value && !active) state.scenarios[key] = change.before[field];
   if (!value) delete state.scenarios[key];
@@ -479,6 +496,19 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
         requireRule(booking, 'この課題の作成後に確定した予約を選択してください');
         task.booking = booking.id;
         emit('writeback', '追加した症例を予約台帳で確認', { id:booking.id, pathway:booking.pathway, session:task.session, sourceTrace:booking.trace });
+      }
+      if (operation === 'resolve' && task.type === 'anaesthetist') {
+        const source = state.raw.sessions.find(row => row.id === task.session);
+        const member = anaesthetistOptions(state, source).find(row => row.id === command.anaesthetist);
+        requireRule(member, '勤務可能で他の枠に入っていない麻酔担当を選択してください');
+        const before = { required:source.anaesthetist_required ?? null, assigned:source.anaesthetist_ids ?? [] };
+        state.raw.anaesthetists ??= demoAnaesthetists();
+        source.anaesthetist_required = true;
+        source.anaesthetist_ids = [member.id];
+        task.assignment = { id:member.id, status:'pending', trace:traceId };
+        state.pending.push(traceId);
+        emit('writeback', '模擬手術台帳に麻酔担当を配置', { id:task.id, session:task.session, before,
+          after:{ required:true, assigned:source.anaesthetist_ids } });
       }
       if (operation === 'followup') {
         requireRule(command.followup && typeof command.followup === 'object', 'フォローアップの内容を入力してください', 400);
@@ -816,13 +846,14 @@ export class Lab {
       const view = applyCommand(state, this.view, command, role, emit, this, traceId, output);
       if (['run', 'advance'].includes(command.kind)) {
         const before = new Map(this.view.sessions.map(session => [session.id, session]));
-        const allocation = ({ availability, beds, staff, specialty, offer, consultantLeave }) =>
-          ({ availability, beds, staff, specialty, offer:offer?.status ?? null, leave:consultantLeave?.id ?? null });
+        const allocation = ({ availability, beds, staff, specialty, offer, consultantLeave, anaesthesia }) =>
+          ({ availability, beds, staff, specialty, offer:offer?.status ?? null, leave:consultantLeave?.id ?? null, anaesthesia });
         const changes = view.sessions.flatMap(session => {
           const prior = before.get(session.id);
           return prior && (prior.availability !== session.availability || prior.beds !== session.beds ||
             prior.staff !== session.staff || prior.specialty !== session.specialty || prior.offer?.status !== session.offer?.status ||
-            prior.consultantLeave?.id !== session.consultantLeave?.id) ?
+            prior.consultantLeave?.id !== session.consultantLeave?.id || prior.anaesthesia.required !== session.anaesthesia.required ||
+            prior.anaesthesia.covered !== session.anaesthesia.covered || prior.anaesthesia.assigned.join() !== session.anaesthesia.assigned.join()) ?
             [{ id:session.id, before:allocation(prior), after:allocation(session) }] : [];
         });
         if (changes.length) emit('operations', '影響を受けた手術セッション', changes);
@@ -995,7 +1026,10 @@ export class Lab {
       if (!task) return null;
       const bookings = task.type !== 'cases' ? [] : addedBookings(this.state, task);
       const linked = task.booking && this.state.bookings.find(row => row.id === task.booking);
-      return { ...task, bookedPathway:linked?.pathway, bookings:bookings.map(({ id, pathway }) => ({ id, pathway })) };
+      const anaesthetists = task.type === 'anaesthetist' && task.status === 'open' ?
+        anaesthetistOptions(this.state, this.state.raw.sessions.find(row => row.id === task.session)) : [];
+      return { ...task, bookedPathway:linked?.pathway, bookings:bookings.map(({ id, pathway }) => ({ id, pathway })),
+        anaesthetists:anaesthetists.map(row => row.id) };
     }
     if (kind === 'offer') {
       const offer = this.state.offers?.find(row => row.id === id);
@@ -1119,7 +1153,8 @@ export class Lab {
       },
       identity: () => paths.map(({ id, sourceRow, patient, preopRow, ready, readiness }) => ({ id, sourceRow, patient, preopRow, ready, readiness })),
       output: () => paths,
-      theatre: () => this.view.sessions.map(({ id, date, staff, theatre, beds, availability, issues }) => ({ id, date, staff, theatre, beds, availability, issues })),
+      theatre: () => this.view.sessions.map(({ id, date, staff, theatre, beds, anaesthesia, availability, issues }) =>
+        ({ id, date, staff, theatre, beds, anaesthetists:anaesthesia.assigned.join(' / '), availability, issues })),
     };
     const rows = Object.hasOwn(stages, stage) ? stages[stage]() : [];
     return { count: rows.length, rows: rows.slice(0, 7), feed: dateAt(this.state.feed.clock) };
