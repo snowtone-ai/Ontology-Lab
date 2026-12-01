@@ -18,6 +18,7 @@ export const grants = {
   set: ['fde', 'ds', 'scheduler', 'quality', 'manager', 'clinician'], project: ['fde'],
   function: ['fde', 'ds', 'scheduler', 'quality', 'manager', 'clinician', 'observer'],
   decision: ['ds', 'fde'], createObjectType: ['fde'], createLinkType: ['fde'], updateLinkType: ['fde'],
+  workshopDraft: ['fde'], workshopPublish: ['fde'],
   ai: ['fde', 'ds', 'scheduler', 'clinician', 'quality', 'manager'],
 };
 const designOptions = {
@@ -332,6 +333,23 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
       break;
     }
     case 'review': {
+      if (command.aiTrace !== undefined) {
+        const ai = typeof command.aiTrace === 'string' ? repository.detail('trace', command.aiTrace) : null;
+        const proposal = ai?.kind === 'ai' && ai.ok ? ai.events.find(event =>
+          event.layer === 'action' && event.detail.id === id && event.detail.session === command.session)?.detail : null;
+        requireRule(proposal, '選択した候補に一致するGemini提案がありません');
+        requireRule(proposal.approvalRevision === repository.revision, '提案後に状態が変わりました。Geminiで候補を調べ直してください');
+        emit('ai', 'Geminiの候補を人が確認', { sourceTrace:ai.id, pathway:id, session:command.session });
+      }
+      const workshop = command.workshop;
+      if (workshop !== undefined) {
+        const module = state.workshopModules?.find(item => item.id === workshop?.id);
+        const published = module?.published;
+        requireRule(published?.action === 'review' && module.publishedRevision != null && module.publishedRevision === workshop.revision &&
+          (published.filter === 'all' || published.filter === path?.status), '公開版が変わったか、経路が現在の Object Set に含まれていません');
+        emit('operations', 'WorkshopのActionから起動', { id:module.id, name:published.name, version:module.version,
+          revision:module.publishedRevision, pathway:id, sourceTrace:module.publicationTrace });
+      }
       const unassigned = command.session === null;
       const target = unassigned ? null : session?.id;
       const issue = unassigned ? bookingPathIssue(path, state) : constraint(path, session, [], state);
@@ -516,6 +534,46 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
       emit('operations', '導入時のインターフェース判断', { before: state.preferences.workflow, after: command.value });
       state.preferences.workflow = command.value;
       break;
+    case 'workshopDraft': {
+      const { name, source, filter, layout, detail, metric, action } = command.config ?? {};
+      const custom = state.objectTypes?.some(type => source === 'type:' + type.apiName);
+      const filters = source === 'pathways' ? ['all', 'waiting', 'deferred', 'booked', 'completed', 'removed'] :
+        source === 'sessions' ? ['upcoming', 'all'] : ['all'];
+      requireRule(typeof name === 'string' && name.trim() && name.trim().length <= 60, 'モジュール名は1〜60文字です', 400);
+      requireRule((custom || ['pathways', 'sessions'].includes(source)) && filters.includes(filter) && ['split','stack'].includes(layout) &&
+        typeof detail === 'boolean' && typeof metric === 'boolean' && (action === 'none' || action === 'review' && detail && source === 'pathways'),
+      'Object Set・ウィジェット・Actionの組み合わせを確認してください', 400);
+      state.workshopModules ??= [];
+      let module = state.workshopModules.find(item => item.id === id);
+      requireRule(id == null || module, 'モジュールが見つかりません', 404);
+      requireRule(!module || module.draftRevision === command.baseDraft, '編集中に下書きが更新されました。開き直してください');
+      requireRule(!state.workshopModules.some(item => item.id !== id && item.draft.name === name.trim()), '同名のモジュールがあります');
+      if (!module) {
+        module = { id:randomUUID(), version:0, published:null };
+        state.workshopModules.push(module);
+      }
+      const before = module.draft ?? null;
+      module.draft = { name:name.trim(), source, filter, layout, detail, metric, action };
+      module.draftRevision = traceId;
+      output.result = { id:module.id, draftRevision:module.draftRevision };
+      emit('operations', 'Workshopの下書きを保存', { ...output.result, before, after:module.draft });
+      return view;
+    }
+    case 'workshopPublish': {
+      const module = state.workshopModules?.find(item => item.id === id);
+      requireRule(module, 'モジュールが見つかりません', 404);
+      requireRule(module.draftRevision === command.baseDraft, '公開前に下書きが更新されました。開き直してください');
+      requireRule(module.publishedRevision !== module.draftRevision, 'この下書きは公開済みです');
+      requireRule(!state.workshopModules.some(item => item.id !== id && item.published?.name === module.draft.name), '同名の公開モジュールがあります');
+      const before = module.published;
+      module.published = structuredClone(module.draft);
+      module.publishedRevision = module.draftRevision;
+      module.publicationTrace = traceId;
+      module.version++;
+      output.result = { id, version:module.version, revision:module.publishedRevision };
+      emit('operations', 'Workshopのローカル公開版を更新', { ...output.result, before, after:module.published });
+      return view;
+    }
     case 'project':
       if (command.resource) {
         requireRule(['connection','datasets','lineage','pipeline','ontology','objects','functions','workshop','developer','security','ai','analytics'].includes(command.resource) &&
@@ -600,6 +658,7 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
       state.theatreTasks = snapshot.theatreTasks ?? [];
       state.objectTypes = snapshot.objectTypes ?? [];
       state.linkTypes = snapshot.linkTypes ?? [];
+      state.workshopModules = snapshot.workshopModules ?? [];
       emit('governance', '実験スナップショットを復元', { name: id });
       break;
     }
@@ -727,7 +786,8 @@ export class Lab {
       snapshots: this.db.prepare('SELECT name FROM snapshot ORDER BY name').all().map(s => s.name),
       stages: Object.fromEntries(Object.keys(sources).map(table => [table, { ...sources[table], rows: state.raw[table].length }])),
       availableRoles: { ...grants, review: Object.keys(roleLabels).filter(role => canReview(role, state.design)) },
-      sets: state.sets, reminders: state.reminders, objectTypes:state.objectTypes ?? [], linkTypes:state.linkTypes ?? [], ontologySources, layers };
+      sets: state.sets, reminders: state.reminders, objectTypes:state.objectTypes ?? [], linkTypes:state.linkTypes ?? [], ontologySources,
+      workshopModules:state.workshopModules ?? [], layers };
   }
 
   objectTypeColumns(source) {
@@ -852,14 +912,15 @@ export class Lab {
       return { ...row, events, related: [...new Set([...events.map(e => e.detail?.sourceTrace).filter(Boolean), ...downstream])] };
     }
     if (kind === 'session') {
-      const s = this.view.sessions.find(row => row.id === id);
-      if (!s) return null;
+      const context = this.schedulingContext(id);
+      if (!context) return null;
+      const { session:s, recommend } = context;
       const bookings = this.state.bookings.filter(b => b.session === id);
       const bookedCases = bookings.filter(row => row.status === 'booked').map(({ id, pathway, minutes }) => {
         const path = this.view.pathways.find(row => row.sourceId === pathway && row.canonical);
         return { id, pathway, objectId:path?.id, minutes, readiness:path?.readiness ?? '未照合' };
       });
-      return { ...s, canOffer:canOffer(this.state, s) && !s.offer, suggested:suggest(this.view.pathways, s, this.state),
+      return { ...s, canOffer:canOffer(this.state, s) && !s.offer, suggested:recommend(),
         reviews: this.state.review[id] ?? {}, bookings, bookedCases,
         tasks: (this.state.theatreTasks ?? []).filter(row => row.session === id)
           .map(({ id, type, status }) => ({ id, type, status })),
@@ -870,6 +931,12 @@ export class Lab {
     const patient = this.state.raw.patients.find(p => p.id === row.patient);
     const preop = this.state.raw.preop.find(p => p.row === row.preopRow);
     return { ...row, links: { patient, preop, session: row.session }, source: this.state.raw.epr.filter(r => r.id === row.sourceId) };
+  }
+
+  schedulingContext(id) {
+    const { state, view } = this;
+    const session = view.sessions.find(row => row.id === id);
+    return session && { session, recommend:() => suggest(view.pathways, session, state) };
   }
 
   compare(days) {

@@ -5,6 +5,7 @@ import { evidence, products } from './evidence.js';
 import { PathwayDetail } from './operations.jsx';
 import { RegisteredLinks, RegisteredObjects, RegisteredTypes } from './ontology.jsx';
 import { DataTable, EvidenceButton, Heading, Json, Loading, PagedTable, pathwayColumns, useApi } from './ui.jsx';
+import { Workshop } from './workshop.jsx';
 
 const settings = {
   identity: ['患者キー照合', [['crosswalk','Crosswalk · MRN → POA ID'],['direct','直接照合 · MRN = POA ID']]],
@@ -26,7 +27,7 @@ const instructions = {
   ontology: ['Ontology Manager', 'Object Type、Properties、Link、Interface、Action Type の構成を調べる。', 'ontology'],
   objects: ['Object Explorer', 'フィルターでObjectを探索し、関連するソースやLinkをたどる。', 'ontology'],
   functions: ['Functions & Action Types', '同じサーバー関数で、経路が選んだ手術室に適合するか検証する。', 'actions'],
-  workshop: ['Workshop', '同じOntologyを操作するローカル業務アプリを起動する。', 'workshop'],
+  workshop: ['Workshop', '同じOntologyを操作するローカル業務アプリを作成・起動する。', 'workshop'],
   developer: ['Developer Console', 'ローカルのJSON APIと取得したObjectを調べる。', 'oss'],
   security: ['Permissions & Governance', '模擬ロールの権限、監査と拒否の記録を調べる。', 'dpia'],
   ai: ['AIP Logic', 'Ontologyの読み取り、適合性関数、臨床レビュー提案をつなぐ。', 'google'],
@@ -199,19 +200,19 @@ function AI({ ctx }) {
   const [task, setTask] = useState('recommend');
   const [result, setResult] = useState(null);
   return <section className="panel detail"><div className="section-title"><h2>Gemini 業務支援</h2>
-    <Tag intent={ctx.summary.ai.enabled ? 'success' : 'warning'} minimal>{ctx.summary.ai.enabled ? '接続設定済み' : '無料枠 未確認'}</Tag></div>
+    <Tag intent={ctx.summary.ai.enabled ? 'success' : 'warning'} minimal>{ctx.summary.ai.enabled ? '接続設定済み' : 'この起動では無効'}</Tag></div>
     <p>{ctx.summary.ai.model} · 合成業務データを構造化ツールで取得します。</p>
-    {!ctx.summary.ai.enabled && <Callout intent="warning">Google AI Studioで対象プロジェクトの無料枠を確認すると、ローカル設定から有効化できます。</Callout>}
-    <div className="setting-grid"><label className="field">TheatreSession ID<InputGroup value={id} onChange={e => { setId(e.target.value);setResult(null); }} /></label>
-      <label className="field">業務質問<HTMLSelect fill value={task} options={[{value:'recommend',label:'予約候補を調べ、レビューを提案'}, {value:'explain',label:'セッションの制約を説明'}]}
+    {!ctx.summary.ai.enabled && <Callout intent="warning">Google AI Studioで無料枠と課金未接続を確認すると、ローカル設定から有効化できます。</Callout>}
+    <div className="setting-grid"><label className="field">TheatreSession ID<InputGroup value={id} disabled={ctx.busy} onChange={e => { setId(e.target.value);setResult(null); }} /></label>
+      <label className="field">業務質問<HTMLSelect fill value={task} disabled={ctx.busy} options={[{value:'recommend',label:'予約候補を調べ、レビューを提案'}, {value:'explain',label:'セッションの制約を説明'}]}
         onChange={e => { setTask(e.target.value);setResult(null); }} /></label></div>
     <Button intent="primary" icon="lightbulb" disabled={!ctx.summary.ai.enabled || ctx.busy}
       onClick={async () => setResult(await ctx.act({ id, task }, 'ai'))}>Geminiで調べる</Button>
-    {result?.text && <p className="ai-output">{result.text}</p>}
     {result?.proposal && <Callout title={'臨床レビュー提案 ' + result.proposal.id}>
-      <p>臨床担当が内容を判断し、承認すると予約担当へ渡ります。</p>
+      <p>対象枠 {result.proposal.session}。臨床担当が内容を判断し、承認すると予約担当へ渡ります。</p>
       <Button intent="primary" onClick={() => ctx.act(result.proposal)}>判断してレビューを承認</Button>
     </Callout>}
+    {result?.text && <p className="ai-output">{result.text}</p>}
   </section>;
 }
 
@@ -269,9 +270,7 @@ export function Platform({ ctx }) {
     lineage: <section className="panel detail"><h2>ソースから業務結果まで</h2><p>EPR、術前評価、ロスターを一つのパイプラインに入力します。取込と書き込みの因果を Explorer で調べられます。</p>
       <Button icon="flows" intent="primary" onClick={() => ctx.navigate('explorer')}>Data Lineageを開く</Button></section>,
     pipeline: <Pipeline ctx={ctx} />, ontology: <Ontology ctx={ctx} />, objects: <Objects key={ctx.target} ctx={ctx} />, functions: <Functions ctx={ctx} />,
-    workshop: <section className="panel detail"><h2>Inpatient Care Coordination</h2><p>使用中の画面構成 · {ctx.summary.preferences.workflow}</p>
-      <div className="actions"><Button intent="primary" onClick={() => ctx.navigate('operations')}>業務アプリを開く</Button>
-        <Button onClick={() => ctx.navigate('deployment','interface')}>構成を選ぶ</Button></div></section>,
+    workshop: <Workshop key={ctx.target} ctx={ctx} />,
     developer: <Developer ctx={ctx} />,
     security: <section className="panel detail"><h2>Action 権限</h2><p>選んだ視点 · {ctx.summary.roles[ctx.role]}。共有Lab内でサーバーが役割と適用条件を確認します。</p>
       <DataTable rows={Object.entries(ctx.summary.availableRoles).map(([id, roles]) => ({ id, roles:roles.map(r => ctx.summary.roles[r]).join(' / ') }))}

@@ -307,3 +307,41 @@ test('rejects a duplicate key, registers object types and follows a foreign-key 
   const source = page.getByRole('complementary').filter({ has:page.getByRole('heading', { name:'元レコード' }) });
   await expect(source.locator('pre')).toContainText('"row": "RTT-00007-OLD"');
 });
+
+test('publishes a Workshop module and submits a real booking request from its selected object', async ({ page }, testInfo) => {
+  await page.goto('/#platform/workshop');
+  const newModule = page.getByRole('button', { name:'モジュールを作成', exact:true });
+  await expect(newModule).toBeDisabled();
+  await role(page, 'fde');
+  await newModule.click();
+  const dialog = page.getByRole('dialog', { name:'Workshop モジュールを作成' });
+  await dialog.getByLabel('モジュール名').fill('整形外科の予約確認');
+  await dialog.getByLabel('集合フィルター', { exact:true }).selectOption('waiting');
+  await dialog.getByLabel('選択した Object への Action').selectOption('review');
+  await dialog.getByRole('button', { name:'下書きを保存' }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole('button', { name:'プレビュー', exact:true }).click();
+  await expect(page.getByText('下書きプレビュー', { exact:true })).toBeVisible();
+  const findObject = async () => {
+    await page.getByRole('searchbox', { name:'モジュールの Object を検索' }).fill('RTT-00007');
+    await page.getByRole('button', { name:'経路ID RTT-00007', exact:true }).click();
+    await expect(page.getByRole('region', { name:'選択した Object' }).getByRole('heading', { name:'RTT-00007', exact:true })).toBeVisible();
+    await expect(page.getByText('1件', { exact:true })).toBeVisible();
+  };
+  await findObject();
+  await expect(page.getByRole('button', { name:'予約依頼を作成', exact:true })).toHaveCount(0);
+  await page.getByRole('button', { name:'Workshopへ戻る' }).click();
+  await page.getByRole('button', { name:'ローカル公開', exact:true }).click();
+  await page.getByRole('button', { name:'公開版を開く', exact:true }).click();
+  await expect(page.getByText('公開版 1', { exact:true })).toBeVisible();
+  await page.reload();
+  await findObject();
+  await role(page, 'clinician');
+  await page.screenshot({ path:testInfo.outputPath('workshop-module.png'), fullPage:true });
+  await page.getByRole('button', { name:'予約依頼を作成', exact:true }).click();
+  const request = page.getByRole('dialog', { name:'予約依頼を作成' });
+  await request.getByLabel('コメント（任意）').fill('Workshopからの依頼');
+  await request.getByRole('button', { name:'レビューして依頼' }).click();
+  await expect(page).toHaveURL(/#operations\/requests\//);
+  await expect(page.getByRole('complementary', { name:'業務詳細' }).getByText('Workshopからの依頼', { exact:true })).toBeVisible();
+});

@@ -76,7 +76,7 @@ function SavedViews({ ctx, mode, fields, columns, order, updateOrder, restore })
   </details>;
 }
 
-export function PathwayDetail({ id, ctx, raw = true, canRequest = false }) {
+export function PathwayDetail({ id, ctx, raw = true, canRequest = false, canChange = canRequest, workshop }) {
   const [bookingFor, setBookingFor] = useState(null);
   const { data: path, error } = useApi(id ? 'pathway/' + encodeURIComponent(id) : null, ctx.version);
   if (!id) return <div className="empty muted">経路を選択すると、Object・Link・ソースを検査できます。</div>;
@@ -97,9 +97,9 @@ export function PathwayDetail({ id, ctx, raw = true, canRequest = false }) {
     {canRequest && path.canonical && ['waiting','deferred'].includes(path.status) && <>
       <div className="actions"><Button icon="add" onClick={() => setBookingFor(path.id)}>予約依頼を作成</Button>
         <EvidenceButton id="bookingDemo" open={ctx.openEvidence} /></div>
-      {bookingFor === path.id && <BookingRequestForm path={path} ctx={ctx} close={() => setBookingFor(null)} />}
-      <PathwayChanges key={path.id} path={path} ctx={ctx} />
+      {bookingFor === path.id && <BookingRequestForm path={path} ctx={ctx} workshop={workshop} close={() => setBookingFor(null)} />}
     </>}
+    {canChange && path.canonical && ['waiting','deferred'].includes(path.status) && <PathwayChanges key={path.id} path={path} ctx={ctx} />}
     {raw && <details><summary>Link とEPRソース</summary><Json value={{ links: path.links, epr: path.source }} /></details>}
     <EvidenceButton id="workflow" open={ctx.openEvidence} />
   </>;
@@ -108,7 +108,7 @@ export function PathwayDetail({ id, ctx, raw = true, canRequest = false }) {
 const bookingSessionOptions = rows => rows.map(({ id, date, slot, theatre }) =>
   ({ value:id, label:`${id} · ${date} · ${slot} · ${theatre}` }));
 
-function BookingRequestForm({ path, ctx, close }) {
+function BookingRequestForm({ path, ctx, close, workshop }) {
   const options = useApi('booking-options/' + encodeURIComponent(path.id), ctx.version);
   const [session, setSession] = useState('');
   const [reasonCode, setReasonCode] = useState('');
@@ -131,7 +131,8 @@ function BookingRequestForm({ path, ctx, close }) {
     <DialogFooter actions={<>
       <Button onClick={close}>閉じる</Button>
       <Button intent="primary" disabled={!options.data || Boolean(options.data.issue) || !validSession || ctx.busy} onClick={async () => {
-        const result = await ctx.act({ kind:'review', id:path.id, session:session || null, reasonCode:reasonCode || undefined, comment:comment.trim() || undefined });
+        const result = await ctx.act({ kind:'review', id:path.id, session:session || null, reasonCode:reasonCode || undefined,
+          comment:comment.trim() || undefined, workshop });
         if (!result) return;
         close();
         ctx.navigate('operations', 'requests', result.result.request);

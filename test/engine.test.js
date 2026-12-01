@@ -303,6 +303,51 @@ test('builds object and link types from datasets and audits invalid and restored
   }
 });
 
+test('publishes Workshop drafts separately and runs the selected Object action through clinical authorization', () => {
+  const lab = new Lab(':memory:');
+  try {
+    const base = { name:'予約相談', source:'pathways', filter:'waiting', layout:'split', detail:true, metric:true, action:'review' };
+    mutate(lab, 'fde', { kind:'save', name:'Before Workshop' });
+    mutate(lab, 'observer', { kind:'workshopDraft', config:base }, 403);
+    mutate(lab, 'fde', { kind:'workshopDraft', config:{ ...base, source:'sessions', filter:'upcoming' } }, 400);
+    const { id, draftRevision } = mutate(lab, 'fde', { kind:'workshopDraft', config:base }).result;
+    const publish = { kind:'workshopPublish', id, baseDraft:draftRevision };
+    const pathway = lab.detail('session', 'L-001').suggested[0].id;
+    const review = { kind:'review', id:pathway, session:null, workshop:{ id, revision:draftRevision }, comment:'Workshopからの依頼' };
+    assert.equal(lab.summary().workshopModules[0].published, null);
+    mutate(lab, 'clinician', review, 409);
+    mutate(lab, 'scheduler', publish, 403);
+    mutate(lab, 'fde', publish);
+    mutate(lab, 'fde', { kind:'save', name:'First Workshop release' });
+    const updated = { ...base, name:'確認用', layout:'stack' };
+    const amended = mutate(lab, 'fde', { kind:'workshopDraft', id, baseDraft:draftRevision, config:updated }).result.draftRevision;
+    mutate(lab, 'fde', { kind:'workshopDraft', id, baseDraft:draftRevision, config:base }, 409);
+    assert.equal(lab.summary().workshopModules[0].published.name, base.name);
+    mutate(lab, 'scheduler', review, 403);
+    const approval = mutate(lab, 'clinician', review);
+    assert.equal(lab.detail('request', approval.result.request).comment, review.comment);
+    assert.equal(lab.detail('trace', approval.trace).events.find(event => event.title === 'WorkshopのActionから起動').detail.id, id);
+    mutate(lab, 'fde', publish, 409);
+    const priorRelease = mutate(lab, 'fde', { ...publish, baseDraft:amended }).result;
+    assert.equal(lab.summary().workshopModules[0].published.name, updated.name);
+    mutate(lab, 'clinician', review, 409);
+    mutate(lab, 'fde', { kind:'restore', id:'First Workshop release' });
+    const replacement = mutate(lab, 'fde', { kind:'workshopDraft', id, baseDraft:draftRevision,
+      config:{ ...base, name:'別の公開版' } }).result.draftRevision;
+    const newRelease = mutate(lab, 'fde', { ...publish, baseDraft:replacement }).result;
+    assert.equal(newRelease.version, priorRelease.version);
+    assert.notEqual(newRelease.revision, priorRelease.revision);
+    mutate(lab, 'fde', { kind:'workshopDraft', id, baseDraft:amended, config:base }, 409);
+    const stale = mutate(lab, 'clinician', { ...review, workshop:{ id, revision:priorRelease.revision } }, 409);
+    assert.match(stale.error, /公開版が変わった/);
+    mutate(lab, 'clinician', { ...review, workshop:{ id, revision:newRelease.revision } });
+    mutate(lab, 'fde', { kind:'restore', id:'Before Workshop' });
+    assert.deepEqual(lab.summary().workshopModules, []);
+  } finally {
+    lab.db.close();
+  }
+});
+
 test('Gemini structured tools validate candidates, trace calls, and leave approval to roles', async () => {
   const lab = new Lab(':memory:');
   try {
@@ -310,25 +355,69 @@ test('Gemini structured tools validate candidates, trace calls, and leave approv
     const pathway = lab.detail('session', id).suggested[0].id;
     const input = { revision: lab.revision, id, task:'recommend' };
     let round = 0;
+    let contextCalls = 0;
+    let recommendations = 0;
+    const original = lab.schedulingContext.bind(lab);
+    lab.schedulingContext = id => {
+      contextCalls++;
+      const context = original(id);
+      return { session:context.session, recommend:() => { recommendations++; return context.recommend(); } };
+    };
     const mock = async request => {
       round++;
-      if (round === 2) assert.equal(request.contents.at(-1).parts[1].functionResponse.response.candidates[0].id, pathway);
-      if (round === 3) return { text:'合成データに基づく候補です。' };
-      const calls = round === 1 ? [{ name:'read_session' },{ name:'run_scheduling_function' }] :
-        [{ name:'propose_clinical_review', args:{ pathway } }];
+      const declarations = request.config.tools?.[0].functionDeclarations;
+      if (round === 1) assert.deepEqual(declarations.map(tool => tool.name), ['read_session','run_scheduling_function']);
+      if (round === 2) assert.deepEqual(declarations.map(tool => tool.name), ['run_scheduling_function']);
+      if (round === 3) {
+        assert.equal(request.contents.at(-1).parts[0].functionResponse.response.candidates[0].id, pathway);
+        assert.deepEqual(declarations.map(tool => tool.name), ['propose_clinical_review']);
+        assert.equal(declarations[0].parameters.properties.pathway.enum[0], pathway);
+      }
+      if (round === 4) {
+        assert.equal(declarations, undefined);
+        return { text:'合成データに基づく候補です。' };
+      }
+      const calls = [[{ name:'read_session' }],[{ name:'run_scheduling_function' }],
+        [{ name:'propose_clinical_review', args:{ pathway } }]][round - 1];
       return { functionCalls:calls, candidates:[{ content:{ role:'model', parts:calls.map(functionCall => ({ functionCall })) } }] };
     };
     assert.equal((await assist(lab, 'observer', input, mock)).status, 403);
     assert.equal(round, 0);
-    const response = await assist(lab, 'scheduler', input, mock);
+    assert.equal(contextCalls, 0);
+    const beforeReset = await assist(lab, 'scheduler', input, mock);
+    assert.equal(beforeReset.status, 200);
+    assert.equal(recommendations, 1);
+    mutate(lab, 'fde', { kind:'reset' });
+    mutate(lab, 'clinician', beforeReset.proposal, 409);
+    round = 0;
+    const response = await assist(lab, 'scheduler', { ...input, revision:lab.revision }, mock);
     assert.equal(response.status, 200);
     assert.equal(response.proposal.kind, 'review');
+    assert.equal(response.proposal.aiTrace, response.trace);
     assert.equal(lab.state.requests.length, 0);
-    assert.ok(lab.detail('trace', response.trace).events.some(event => event.layer === 'action'));
+    const events = lab.detail('trace', response.trace).events;
+    assert.equal(events.find(event => event.layer === 'action').detail.candidate.id, pathway);
+    assert.equal(events.find(event => event.detail.name === 'run_scheduling_function').detail.evidence.pathwayIds[0], pathway);
     mutate(lab,'scheduler',response.proposal,403);
-    mutate(lab,'clinician',response.proposal);
-    mutate(lab,'scheduler',{ ...response.proposal, kind:'book' });
+    mutate(lab,'clinician',{ ...response.proposal, aiTrace:'missing' },409);
+    const approval = mutate(lab,'clinician',response.proposal);
+    assert.ok(lab.detail('trace', approval.trace).related.includes(response.trace));
+    mutate(lab,'scheduler',{ kind:'declineRequest', id:approval.result.request, reason:'条件の確認が必要' });
+    mutate(lab,'clinician',response.proposal,409);
+    round = 0;
+    const fresh = await assist(lab,'scheduler',{ ...input, revision:lab.revision },mock);
+    mutate(lab,'clinician',fresh.proposal);
+    mutate(lab,'scheduler',{ ...fresh.proposal, kind:'book' });
     assert.equal(lab.detail('pathway', pathway).status, 'booked');
+    assert.equal(recommendations, 3);
+    const call = { name:'read_session' };
+    const explain = await assist(lab, 'scheduler', { id, revision:lab.revision, task:'explain' }, async request => {
+      if (!request.config.tools) return { text:'セッションの状態です。' };
+      assert.deepEqual(request.config.tools[0].functionDeclarations.map(tool => tool.name), ['read_session']);
+      return { functionCalls:[call], candidates:[{ content:{ role:'model', parts:[{ functionCall:call }] } }] };
+    });
+    assert.equal(explain.status, 200);
+    assert.equal(recommendations, 3);
   } finally {
     lab.db.close();
   }

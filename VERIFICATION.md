@@ -29,9 +29,10 @@
 | [Foundry Pipeline Builder の画面](https://www.palantir.com/docs/foundry/pipeline-builder/navigation#edit) | 公式画面の入出力・変換ノードと、選択ノードのデータプレビューを比較。Labでは定義済みのノードを選び、実データを表示して照合・履歴・鮮度を変更し、取込を実行する。自由なグラフ編集、複数の実行環境、ブランチ提案の製品操作には未対応。 |
 | [Foundry Object Type の作成](https://www.palantir.com/docs/foundry/object-link-types/create-object-type) | データセットから列を選び、主キー・タイトル・プロパティを設定する。Labでは重複または欠損のあるキーを拒否し、登録後は Object Explorer から取込元の行を開ける。公式手順の保存前レビューと分岐は、Labでは共有世界への1回の登録で代替する。 |
 | [Foundry Link Type の作成](https://www.palantir.com/docs/foundry/object-link-types/create-link-type#foreign-key-relationship-type) | 登録した型を選び、外部キーの列を同じデータ型の主キーに結ぶ。両方向の表示名・API名を設定し、Object Explorer で順方向・逆方向に移動できる。Labでは照合数を登録・更新時と再取込の Trace に表示。結合テーブルや backing Object は未実装。 |
+| [Workshop の変数](https://www.palantir.com/docs/foundry/workshop/concepts-variables)・[イベント](https://www.palantir.com/docs/foundry/workshop/concepts-events)・[公開と版管理](https://www.palantir.com/docs/foundry/workshop/versions) | Labでは Object Set を型と条件で構成し、一覧、選択詳細、件数と業務Actionに接続する。下書きプレビューと最新公開版を保存する。汎用変数・イベント編集、公開版の選択と復元、組織への配布は未実装。 |
 | [Foundry AIP Logic の画面](https://www.palantir.com/docs/foundry/logic/getting-started#application-interface) | 公式画面は入力・ブロック・出力の編集、Debugger、Runパネル。Labは入力と出力、実行前に選ぶ業務タスク、提案を提示し、ツール実行とActionは Explorer に記録する。汎用ブロック編集、モデル選択、公式AIP実行環境は未対応。 |
 
-公式製品デモの該当場面、研修資料と製品ドキュメントの画面、LabのWindows Chromeスクリーンショットを照合した。`npm.cmd run verify:windows` が `output/playwright/windows-*/` に `operations.png`、`overview.png`、`request.png`、`pipeline.png`、`trace.png`、`aip.png`、`compact.png` を出力する。ブラウザE2Eは `output/playwright/results/` に `theatre-diary.png`、`offer-available.png`、`theatre-task-resolved.png`、`dataset-object.png`、`reverse-link.png` を保存する。Chesterfield と Aviation の動画は公開字幕で照合した。非公開テナント操作は **NOT VERIFIED**。
+公式製品デモの該当場面、研修資料と製品ドキュメントの画面、LabのWindows Chromeスクリーンショットを照合した。`npm.cmd run verify:windows` が `output/playwright/windows-*/` に `operations.png`、`overview.png`、`request.png`、`pipeline.png`、`trace.png`、`aip.png`、`compact.png` を出力する。ブラウザE2Eは `output/playwright/results/` に `theatre-diary.png`、`offer-available.png`、`theatre-task-resolved.png`、`dataset-object.png`、`reverse-link.png`、`workshop-module.png` を保存する。Chesterfield と Aviation の動画は公開字幕で照合した。非公開テナント操作は **NOT VERIFIED**。
 
 ## 製品対応
 
@@ -43,10 +44,10 @@
 | Ontology Manager | データセットやPipeline出力から Object Type を登録し、登録した型の外部キー Link Type を作成・編集。既存業務の型名、Linkの照合、Interfaceの構成、Actionのロールも変更できる | 新規型のプロパティは単一ソースの列から選択。複数ソース、計算式、多対多Link、新規のAction Typeは未実装 |
 | Object Explorer／Views／Sets | Object、関連レコード、ソースと、条件を保存した集合を検査。登録した型の検索と主キーによる取得、登録した Link の双方向探索 | 保存済み集合は既存の業務型に対応。Foundryの検索構文や汎用グループアクセスとの互換性は対象外 |
 | Functions／Actions／Action Log | 適合性、申請・レビュー・適用・予約・差し戻し・取消・実施、課題の割当と引継ぎ、監査とロールバック | 本番病院の承認細則は非公開。予約台帳はローカル |
-| Workshop | 状態を共有する業務アプリ、共有／診療科別の切り替え | ウィジェット・変数・イベントを新規に組むエディターは未実装 |
+| Workshop | 業務アプリの共有／診療科別切替。Object Set、Table、View、件数カード、選択行への臨床レビューActionを組み、下書きとローカル公開版を分けて利用 | Widget一覧はケース向け。変数変換、イベント列、ドラッグ配置、公開履歴は未実装 |
 | Developer Console／OSDK | リソースのJSON、Node.jsクライアントでObject取得とAction | PalantirのAPI、認証、コード生成との互換性は対象外 |
 | Security／Permissions／Governance | ロールによるサーバー側のAction可否、拒否ログ、権限を戻した時の旧レビュー無効化 | 学習用ロール。組織SSO、Markings、多ユーザーの本番アクセス制御は対象外 |
-| AIP／AIP Logic | Geminiツール呼出、候補提案、承認、Traceを実装。代替応答で一連の処理をテスト | 実Gemini生成 **BLOCKED**。Labの構成は NHS 本番のLLM構成の証拠にならない |
+| AIP／AIP Logic | Geminiの実APIからセッション読み取り、候補計算、臨床レビュー提案を順に実行。人の承認と予約をTraceで追える | ケースの機能を組んだ実装。汎用ブロック編集、公式AIP実行環境、NHS本番のLLM構成は未検証 |
 | Contour／Quiver／Automate | 同入力の予約比較、Traceから計算したKPI推移、日付が進んだ時の未レビュー通知 | 汎用BI、実時刻スケジューラー、別システムへの通知配信は対象外 |
 
 製品の位置づけは [Foundry application reference](https://www.palantir.com/docs/foundry/getting-started/application-reference)、[Ontology Manager](https://www.palantir.com/docs/foundry/ontology-manager/overview)、[Workshop](https://www.palantir.com/docs/foundry/workshop/overview)、[Object edits](https://www.palantir.com/docs/foundry/object-edits/overview) を参照。UIは Apache-2.0 の [Palantir Blueprint](https://github.com/palantir/blueprint) と独自レイアウトを使用。
@@ -57,24 +58,34 @@ Windows ビルド26300、AMD Ryzen 5 7430U、RAM 15.4 GiB、Node 24.14.0。Chrom
 
 | 測定項目 | 目標 | 実測 |
 |---|---:|---:|
-| 新規DBで起動し集計API応答 | 3,000ms | 851ms |
-| Chromeで業務一覧と選択行の操作を表示 | 3,000ms | 1,040ms |
-| 集計API p95（30回） | 250ms | 8ms |
-| 取込Action p95（15回） | 500ms | 341ms |
-| 84日比較 | 2,000ms | 398ms |
-| 既存DBでプロセス再起動し集計API応答 | 参考 | 517ms |
+| 新規DBで起動し集計API応答 | 3,000ms | 843ms |
+| Chromeで業務一覧と選択行の操作を表示 | 3,000ms | 686ms |
+| 集計API p95（30回） | 250ms | 9ms |
+| 取込Action p95（15回） | 500ms | 257ms |
+| 84日比較 | 2,000ms | 402ms |
+| 既存DBでプロセス再起動し集計API応答 | 参考 | 482ms |
 
-取込p95は実行間で変動した。Diary追加時は535msで目標を超え、単独再実行で248msと329msを記録した。Object Type追加時は625msで目標を超え、再実行は475msだった。Link Type追加後は341ms。目標は500msのまま。測定条件は初期の型構成。
+取込p95は実行間で変動した。Diary追加時は535msで目標を超え、単独再実行で248msと329msを記録した。Object Type追加時は625msで目標を超え、再実行は475msだった。Link Type追加後は341ms。WorkshopとGemini修正後は257ms。目標は500msのまま。測定条件は初期の型構成。
 
 初期画面は待機3,773件、18週以上1,180件、予約427件、84日以内の利用可能時間に対する予約分42.0%。Chromeから `RTT-00661` を予約し、プロセス再起動後に `L-001` の予約として確認。390px幅の Chrome で手術一覧とDiaryが画面幅に収まることを確認した。表とタブは領域内を横スクロールする。
 
-ビルド、サーバーテスト6件、ChromeとEdgeでそれぞれE2E 6件が通過。枠未指定の予約依頼のほか、空の手術枠 `L-001` を整形外科 `ST-1` から一般外科 `ST-6` に振り替えた。適用時には元台帳の変更と取込前の旧担当を、再取込後は担当医、診療科、候補、稼働率の集計先とTraceを確認した。症例追加ではリロード後も課題が残り、臨床担当から予約担当に引き継ぎ、予約台帳で確認した症例とTraceを解決記録に結んだ。サーバーテストでは担当外の更新の拒否、却下、実験の復元、募集範囲の違反、担当医の欠勤と予定の重複、振替処理中の予約拒否、取下げ後の旧レビューの保持も検証した。
+ビルド、サーバーテスト7件、ChromeとEdgeでそれぞれE2E 7件が通過。枠未指定の予約依頼のほか、空の手術枠 `L-001` を整形外科 `ST-1` から一般外科 `ST-6` に振り替えた。適用時には元台帳の変更と取込前の旧担当を、再取込後は担当医、診療科、候補、稼働率の集計先とTraceを確認した。症例追加ではリロード後も課題が残り、臨床担当から予約担当に引き継ぎ、予約台帳で確認した症例とTraceを解決記録に結んだ。サーバーテストでは担当外の更新の拒否、却下、実験の復元、募集範囲の違反、担当医の欠勤と予定の重複、振替処理中の予約拒否、取下げ後の旧レビューの保持も検証した。
 
 Diaryで予約した症例と術前評価を読み、その経路を開いた。別タブから職員の不在を適用して取り込むと、Diaryはリロードなしで要対応に変わり、解除と再取込で復旧した。日程の切り替えと担当医の絞り込みも確認した。術前評価ソースの変更は取込後にDiaryへ反映されることをサーバーテストで確認した。
 
 EPRの経路IDを Object Type の主キーに指定すると、重複39件で登録を拒否した。一意な `row` に切り替えると4,239件の型を登録でき、リロード後の Object Explorer から `RTT-00007-OLD` のソース行を開いた。既存ソースの変更は取込後に反映された。設計変更でPipeline出力のキーが再び重複すると、取得を止めてTraceに件数を残し、設計を元に戻すと取得が復旧した。
 
 履歴行の `priority` を経路の主キーに照合すると0件だった。`id` へ編集すると4,239件が照合し、リロード後に履歴行から現在の経路を開き、逆方向の2行から旧レコードを選択できた。照合列の型不一致と作成権限の拒否、重複キーで無効になった関係の復旧、実験の復元によるLink定義の巻き戻しもサーバーテストで確認した。
+
+Workshopで待機中の経路と件数を表示する下書きを作り、公開版を再読込した。選択した `RTT-00007` から臨床担当がコメント付きの予約依頼を作り、Scheduling Requestsに反映された。サーバーテストでは下書きと公開版の分離、旧下書きでの上書き拒否、未公開と旧版のAction拒否、ロール照合とTraceを確認した。
+
+### Gemini 実 API
+
+ユーザーが、キーの所属プロジェクトは Free tier で Cloud Billing 未接続と確認した。隔離した合成DBをWindows ChromeとEdgeでそれぞれ検証し、`gemini-3.5-flash-lite` が `L-001` を読み、適合性計算を呼び、`RTT-00661` の臨床レビューを提案した。提案時点の依頼数は変化せず、見学者のモデル起動と予約担当の承認をHTTP 403で拒否し、臨床担当の承認と予約担当の確定はHTTP 200だった。承認のTraceから元提案を開けることをローカルAPIで確認した。
+
+初回はセッション取得と候補計算に成功したが、候補にないIDの提案を拒否した。修正後は必要な読み取りが終わるまで提案ツールを提供せず、入力を取得済みの候補IDに制限した。実行記録と画像は `npm.cmd run verify:gemini` が `output/playwright/live-gemini-*/` に保存する。これは合成データの検証であり、NHS 本番のAI構成は **NOT VERIFIED**。 [Gemini モデル](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite)・[Function calling](https://aistudio.google.com/docs/function-calling)・[料金](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite)
+
+追試では、Geminiが候補計算ツールを呼んだ時点で計算し、制約、候補ID、選択候補の順位、回答理由が元のTraceに残った。独立レビューで再現した初期化前の提案の再利用と、差し戻した提案の再承認は、承認時に生成完了直後の状態と照合することで拒否した。Workshopでも、復元後に同じ版番号の別構成を公開すると、古い下書きの上書きと古い公開版からの依頼を拒否した。
 
 同じ予約を確定した後の14日比較。充足率の分母は、既存予約を差し引いた手術室の空き6,135分。
 
@@ -98,7 +109,7 @@ EPRの経路IDを Object Type の主キーに指定すると、重複39件で登
 | 全モードの統合 | PASS | Browser E2Eで、現場シナリオと別タブの業務画面、導入時の設定と作業リスト、取込とEPR行・Traceを照合。 |
 | 業務シミュレーション | PASS | 同じ入力・容量で比較。候補、予約時間、臨床優先度、待機週を実処理で算出。 |
 | System Explorer | PASS | 予約成功と拒否、書き込み、ステップ実行、医師欠勤と次の取込で関連Traceを確認。 |
-| Gemini / AIP | BLOCKED | キーと公式SDKでモデル情報取得は成功。AI Studioのプロジェクト課金状態・無料枠の確認にはログインが必要。Cloud CLIにも有効なログイン・アプリケーション認証情報がなかった。生成は未実行。代替応答でツール呼び出し・提案・権限・承認を検証。 [モデル](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite)・[料金](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite)・[課金情報API](https://docs.cloud.google.com/billing/docs/reference/rest/v1/projects/getBillingInfo) |
+| Gemini / AIP | PASS | ユーザー確認済みの無料枠で実生成。Ontology、関数、候補提案、人の承認、予約、提案と承認のTraceを検証。 |
 | 学習実験 | PASS | 合成データ、現場条件、権限、Linkを変更し、保存・復元。初期状態は同じシードで再生成。 |
 | 実行品質 | PASS / FAIL | ビルド、Windowsの起動・再起動、Chrome・Edge、最新の性能測定はPASS。以前の取込p95は2回500msを超えた。 |
 | Evidence integrity | PASS | UIの出典と区分 FACT、REAL DATA、RECONSTRUCTED、SYNTHETIC、UNKNOWN。 |
@@ -110,4 +121,4 @@ EPRの経路IDを Object Type の主キーに指定すると、重複39件で登
 - ソースレビューではNHS公式製品デモ、Sussex研修画面、DPIA掲載画面、6-4-2の工程、AviationとChesterfieldの字幕を確認した。予約依頼、Pre-op、6-4-2、診療科別の稼働状況、拠点・診療科・担当医のフィルター、表示列の保存を追加し、操作の差分を記録した。
 - 業務レビューでは、壊れたLinkが導入前比較まで汚染すること、病床が不足しても予約を実施済みにできること、役割未指定の異常終了、保留の不一致、無効なレビューの再利用、過去EPR行の上書きを検出。独立再テストとサーバーテストで、対象の拒否、隔離、復元、旧行の保持を確認した。
 
-上記の **BLOCKED** と **NOT VERIFIED** が残る。テストで発見された不具合は修正し再実行した。
+上記の **NOT VERIFIED** と過去の性能測定の **FAIL** が残る。機能テストで発見された不具合は修正し再実行した。
