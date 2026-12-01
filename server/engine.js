@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { dateAt, initialDesign, initialState, roleLabels, sources } from './data.js';
-import { bookingIssue, build, compare, constraint, currentRows, metrics, suggest } from './pipeline.js';
+import { bookingRequestReasons, dateAt, initialDesign, initialState, roleLabels, sources } from './data.js';
+import { bookingIssue, bookingPathIssue, build, compare, constraint, currentRows, metrics, suggest } from './pipeline.js';
 
 export const grants = {
   run: ['fde'], design: ['fde'], edit: ['fde', 'quality'], scenario: ['fde', 'manager'],
@@ -25,7 +25,7 @@ function canReview(role, design) {
 }
 function activeReview(request, path, design) {
   return request.status === 'reviewed' && path && (!request.sourceRow || request.sourceRow === path.sourceRow) &&
-    canReview(request.reviewedBy, design);
+    (!request.consultant || request.consultant === path.consultant) && canReview(request.reviewedBy, design);
 }
 function queueWriteback(state, path, kind, changes, role, emit) {
   requireRule(!state.writeback.some(r => r.pathway === path.sourceId && ['requested', 'applied'].includes(r.status)),
@@ -290,29 +290,46 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
       break;
     }
     case 'review': {
-      const issue = constraint(path, session, [], state);
-      emit('function', 'CheckBookingEligibility', { pathway: id, session: session?.id, eligible: !issue, issue });
+      const unassigned = command.session === null;
+      const target = unassigned ? null : session?.id;
+      const issue = unassigned ? bookingPathIssue(path, state) : constraint(path, session, [], state);
+      emit('function', unassigned ? 'CheckPathwayReadiness' : 'CheckBookingEligibility', { pathway:id, session:target, eligible:!issue, issue });
       requireRule(!issue, issue);
-      const pending = state.requests.filter(r => r.pathway === path.sourceId && r.session === session.id && r.status === 'reviewed');
+      const { reasonCode, comment } = command;
+      requireRule(reasonCode === undefined || bookingRequestReasons.includes(reasonCode), '予約依頼の理由を選択してください', 400);
+      requireRule(comment === undefined || typeof comment === 'string' && comment.length <= 500, 'コメントは500文字以内です', 400);
+      const pending = state.requests.filter(r => r.pathway === path.sourceId && r.status === 'reviewed' &&
+        (unassigned || r.session === null || r.session === target));
       requireRule(!pending.some(r => activeReview(r, path, state.design)),
-        'この日時は承認済みです');
+        'この経路に有効な予約依頼があります');
       for (const request of pending) request.status = 'superseded';
-      state.requests.push({ id: randomUUID(), pathway: path.sourceId, sourceRow: path.sourceRow, session: session.id, reviewedBy: role, status: 'reviewed' });
-      emit('operations', '候補を臨床レビュー', { pathway: path.sourceId, session: session.id });
+      const request = { id:randomUUID(), pathway:path.sourceId, sourceRow:path.sourceRow, consultant:path.consultant,
+        session:target, requestedSession:target, reviewedBy:role, status:'reviewed', reasonCode, comment:comment?.trim(), trace:traceId };
+      state.requests.push(request);
+      output.result = { request:request.id };
+      emit('operations', unassigned ? '枠を指定せず予約依頼を作成' : '候補を臨床レビュー',
+        { id:request.id, pathway:path.sourceId, session:target, reasonCode });
       break;
     }
     case 'book': {
       const issue = constraint(path, session, [], state);
       emit('function', 'CheckBookingEligibility', { pathway: id, session: session?.id, eligible: !issue, issue });
       requireRule(!issue, issue);
-      const request = state.requests.find(r => r.pathway === path.sourceId && r.session === session.id && activeReview(r, path, state.design));
+      const request = state.requests.find(r => r.pathway === path.sourceId && activeReview(r, path, state.design) &&
+        (command.request === undefined ? r.session === session.id : r.id === command.request && (r.session === null || r.session === session.id)));
       requireRule(request, '臨床レビューが必要です');
       requireRule(!state.bookings.some(b => b.pathway === path.sourceId && ['booked', 'completed'].includes(b.status)), '同一経路は予約済みです');
       const booking = { id: randomUUID(), pathway: path.sourceId, patient: path.patient, session: session.id, minutes: path.minutes,
-        overnight: path.overnight, status: 'booked', actor: role };
+        overnight: path.overnight, status: 'booked', actor: role, request:request.id };
+      request.session = session.id;
       request.status = 'booked';
+      request.resolvedBy = role;
       state.bookings.push(booking);
       emit('writeback', '予約を模擬予約台帳に記録', booking);
+      for (const other of state.requests) {
+        if (other.pathway === path.sourceId && other.status === 'reviewed') other.status = 'superseded';
+      }
+      if (request.trace) emit('operations', '予約依頼と確定した枠を関連付け', { request:request.id, session:session.id, sourceTrace:request.trace });
       emit('operations', 'Inpatients の予約とセッション利用を更新', { before: path.status, after: 'booked', pathway: path.id });
       break;
     }
@@ -324,7 +341,7 @@ function applyCommand(state, view, command, role, emit, repository, traceId, out
       request.status = 'declined';
       request.reason = reason;
       request.resolvedBy = role;
-      emit('operations', 'Scheduling Requests · 予約依頼を差し戻し', { id, reason, before: 'reviewed', after: 'declined' });
+      emit('operations', 'Scheduling Requests · 予約依頼を差し戻し', { id, reason, before:'reviewed', after:'declined', sourceTrace:request.trace });
       break;
     }
     case 'theatreReview':
@@ -577,6 +594,10 @@ export class Lab {
   }
 
   detail(kind, id) {
+    if (kind === 'request') {
+      const request = this.state.requests.find(row => row.id === id);
+      return request && this.requestView(request);
+    }
     if (kind === 'trace') {
       const row = this.db.prepare('SELECT * FROM trace WHERE id = ?').get(id);
       if (!row) return null;
@@ -620,6 +641,14 @@ export class Lab {
   requestView(request) {
     const path = this.view.pathways.find(row => row.sourceId === request.pathway && row.canonical);
     return { ...request, objectId: path?.id, authorized: Boolean(activeReview(request, path, this.state.design)) };
+  }
+
+  bookingOptions(id) {
+    const path = this.view.pathways.find(row => row.id === id);
+    const issue = bookingPathIssue(path, this.state);
+    const sessions = issue ? [] : this.view.sessions.filter(session => session.staff === path.consultant && !constraint(path, session, [], this.state))
+      .map(({ id, date, slot, theatre }) => ({ id, date, slot, theatre }));
+    return { issue, sessions };
   }
 
   history() {

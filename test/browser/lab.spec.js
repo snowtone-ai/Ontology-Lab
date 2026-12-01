@@ -114,3 +114,32 @@ test('runs the staged EPR correction, breaks an ontology join, and restores the 
   await expect(page.getByRole('columnheader', { name:'リストID', exact:true })).toBeVisible();
   await expect(page.getByRole('columnheader', { name:'手術室', exact:true })).toHaveCount(0);
 });
+
+test('creates a reviewed request without a session and assigns a suitable slot from the queue', async ({ page }) => {
+  await page.goto('/#operations/sessions');
+  const detail = page.getByRole('complementary', { name:'業務詳細' });
+  await expect(detail.getByRole('combobox')).toBeVisible();
+  const candidate = await detail.getByRole('combobox').inputValue();
+  await page.goto('/#operations/pathways/' + candidate);
+  await role(page, 'clinician');
+  await detail.getByRole('button', { name:'予約依頼を作成' }).click();
+  const form = page.getByRole('dialog', { name:'予約依頼を作成' });
+  await expect(form.getByLabel('希望セッション')).toHaveValue('');
+  await form.getByLabel('依頼理由').selectOption('長期待機');
+  await form.getByLabel('コメント（任意）').fill('患者の午前希望を確認');
+  await form.getByRole('button', { name:'レビューして依頼' }).click();
+  await expect(form).toBeHidden();
+  await expect(detail.getByText('指定なし', { exact:true })).toBeVisible();
+  await expect(detail.getByText('患者の午前希望を確認', { exact:true })).toBeVisible();
+  await page.reload();
+  await role(page, 'scheduler');
+  const assign = detail.getByRole('button', { name:'依頼を確定' });
+  await expect(assign).toBeDisabled();
+  await detail.getByLabel('割り当てるセッション').selectOption('L-001');
+  await assign.click();
+  await success(page);
+  await expect(detail.getByText('予約済み', { exact:true }).first()).toBeVisible();
+  await expect(detail.getByText('指定なし', { exact:true })).toBeVisible();
+  await page.getByRole('button', { name:'Traceを開く' }).click();
+  await expect(page.getByRole('heading', { name:'関連トレース' })).toBeVisible();
+});

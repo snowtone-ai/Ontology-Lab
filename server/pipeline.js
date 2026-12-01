@@ -108,8 +108,8 @@ export function bookingIssue(booking, session) {
   return null;
 }
 
-export function constraint(row, session, reserved = [], state) {
-  if (!row || !session) return '対象Objectが見つかりません';
+export function bookingPathIssue(row, state) {
+  if (!row) return '対象Objectが見つかりません';
   if (!row.canonical) return 'EPRの履歴行は予約できません';
   if (!['waiting', 'deferred'].includes(row.status)) return '待機中の経路が必要です';
   const pending = state.writeback.find(r => r.pathway === row.sourceId && r.kind !== 'priority' && ['requested', 'applied'].includes(r.status));
@@ -118,6 +118,13 @@ export function constraint(row, session, reserved = [], state) {
   }
   if (!row.patient || row.weeks === null) return '患者IDとRTT開始日の確認が必要です';
   if (!row.ready) return '有効なPre-op確認が必要です';
+  return null;
+}
+
+export function constraint(row, session, reserved = [], state) {
+  if (!session) return '対象Objectが見つかりません';
+  const pathIssue = bookingPathIssue(row, state);
+  if (pathIssue) return pathIssue;
   if (!session.availability || session.leadDays < 0 || session.leadDays > 84) return '手術室・担当医・日程の条件を満たしません';
   if (row.specialty !== session.specialty.toLowerCase() || row.consultant !== session.staff) return '診療科または担当医が一致しません';
   if (state.clock + session.leadDays < row.pendingUntil) return '患者都合による待機期間内です';

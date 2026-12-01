@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Button, Callout, HTMLSelect, Icon, InputGroup, Tag } from '@blueprintjs/core';
+import { Button, Callout, Dialog, DialogBody, DialogFooter, HTMLSelect, Icon, InputGroup, Tag, TextArea } from '@blueprintjs/core';
+import { bookingRequestReasons } from '../server/data.js';
 import { DataTable, EvidenceButton, Heading, Json, Kpis, Loading, PagedTable, Status, Subnav, pathwayColumns, useApi } from './ui.jsx';
 
 const subnav = [
@@ -29,8 +30,8 @@ const bookingColumns = [
   ['pathway', '経路ID'], ['session', 'セッション'], ['minutes', '予定分'], ['status', '状態', b => <Status value={b.status} />],
 ];
 const requestColumns = [
-  ['pathway', '経路ID'], ['session', 'セッション'], ['reviewedBy', 'レビュー担当'],
-  ['status', '進捗', row => <Status value={row.status} />], ['reason', '差し戻し理由'],
+  ['pathway', '経路ID'], ['session', 'セッション', row => row.session ?? '未割当'], ['reviewedBy', 'レビュー担当'],
+  ['status', '進捗', row => <Status value={row.status} />], ['reasonCode', '依頼理由'], ['reason', '差し戻し理由'],
 ];
 const theatreColumns = [
   ['session','リストID'], ['week','時点', row => row.week + '週'], ['role','担当'],
@@ -74,6 +75,7 @@ function SavedViews({ ctx, mode, fields, columns, order, updateOrder, restore })
 }
 
 export function PathwayDetail({ id, ctx, raw = true, canRequest = false }) {
+  const [bookingFor, setBookingFor] = useState(null);
   const { data: path, error } = useApi(id ? 'pathway/' + encodeURIComponent(id) : null, ctx.version);
   if (!id) return <div className="empty muted">経路を選択すると、Object・Link・ソースを検査できます。</div>;
   if (!path) return <Loading error={error} />;
@@ -90,10 +92,50 @@ export function PathwayDetail({ id, ctx, raw = true, canRequest = false }) {
       <div><dt>予約先</dt><dd>{path.session ?? '—'}</dd></div>
     </dl>
     {path.reasons.map(text => <p className="detail-issue" key={text}><Icon icon="warning-sign" size={12} /> {text}</p>)}
-    {canRequest && path.canonical && ['waiting','deferred'].includes(path.status) && <PathwayChanges key={path.id} path={path} ctx={ctx} />}
+    {canRequest && path.canonical && ['waiting','deferred'].includes(path.status) && <>
+      <div className="actions"><Button icon="add" onClick={() => setBookingFor(path.id)}>予約依頼を作成</Button>
+        <EvidenceButton id="bookingDemo" open={ctx.openEvidence} /></div>
+      {bookingFor === path.id && <BookingRequestForm path={path} ctx={ctx} close={() => setBookingFor(null)} />}
+      <PathwayChanges key={path.id} path={path} ctx={ctx} />
+    </>}
     {raw && <details><summary>Link とEPRソース</summary><Json value={{ links: path.links, epr: path.source }} /></details>}
     <EvidenceButton id="workflow" open={ctx.openEvidence} />
   </>;
+}
+
+const bookingSessionOptions = rows => rows.map(({ id, date, slot, theatre }) =>
+  ({ value:id, label:`${id} · ${date} · ${slot} · ${theatre}` }));
+
+function BookingRequestForm({ path, ctx, close }) {
+  const options = useApi('booking-options/' + encodeURIComponent(path.id), ctx.version);
+  const [session, setSession] = useState('');
+  const [reasonCode, setReasonCode] = useState('');
+  const [comment, setComment] = useState('');
+  const choices = bookingSessionOptions(options.data?.sessions ?? []);
+  const validSession = !session || choices.some(choice => choice.value === session);
+  return <Dialog title="予約依頼を作成" isOpen onClose={close}>
+    <DialogBody>
+      <p>{path.id} · {path.consultant} · {path.minutes}分</p>
+      {!options.data ? <Loading error={options.error} /> : options.data.issue ? <Callout intent="warning">{options.data.issue}</Callout> : <>
+        <label className="field">希望セッション<HTMLSelect aria-label="希望セッション" fill value={session}
+          options={[{value:'',label:'指定せず予約担当へ'}, ...choices,
+            ...(!validSession ? [{value:session,label:session + '（利用不可）',disabled:true}] : [])]} onChange={e => setSession(e.target.value)} /></label>
+        {!validSession && <Callout intent="warning">選んだ枠を使えなくなりました。希望セッションを選び直してください。</Callout>}
+        <label className="field">依頼理由<HTMLSelect aria-label="依頼理由" fill value={reasonCode}
+          options={[{value:'',label:'指定なし'}, ...bookingRequestReasons]} onChange={e => setReasonCode(e.target.value)} /></label>
+        <label className="field">コメント（任意）<TextArea fill value={comment} maxLength={500} onChange={e => setComment(e.target.value)} /></label>
+      </>}
+    </DialogBody>
+    <DialogFooter actions={<>
+      <Button onClick={close}>閉じる</Button>
+      <Button intent="primary" disabled={!options.data || Boolean(options.data.issue) || !validSession || ctx.busy} onClick={async () => {
+        const result = await ctx.act({ kind:'review', id:path.id, session:session || null, reasonCode:reasonCode || undefined, comment:comment.trim() || undefined });
+        if (!result) return;
+        close();
+        ctx.navigate('operations', 'requests', result.result.request);
+      }}>レビューして依頼</Button>
+    </>} />
+  </Dialog>;
 }
 
 function PathwayChanges({ path, ctx }) {
@@ -275,7 +317,8 @@ export function Operations({ ctx }) {
           }} />}
         <PagedTable key={'table/' + modeTab} route={isPoa ? 'pathways' : modeTab} query={query} version={ctx.version}
           columns={order.map(id => columnChoices.find(([key]) => key === id)).filter(Boolean)}
-          selected={isSessions ? sessionId : selectedId} onSelect={row => setSelected(isSessions || isPaths ? row.id : row)} />
+          selected={isSessions ? sessionId : isRequests ? ctx.target : selectedId}
+          onSelect={row => isRequests ? ctx.navigate('operations', 'requests', row.id) : setSelected(isSessions || isPaths ? row.id : row)} />
       </div>
       <aside className="panel detail" aria-label="業務詳細">
         {isSessions ? <SessionDetail key={sessionId} id={sessionId} ctx={ctx} /> :
@@ -293,7 +336,7 @@ export function Operations({ ctx }) {
             </div>
           </> : <div className="empty muted">アラートを選択してください。</div> :
           isWrites ? <WriteDetail selection={selected} ctx={ctx} /> :
-          isRequests ? <RequestDetail key={selectedId} selection={selected} ctx={ctx} /> :
+          isRequests ? <RequestDetail key={ctx.target} id={ctx.target} ctx={ctx} /> :
           isTheatre ? selected ? <SessionDetail key={selected.session} id={selected.session} ctx={ctx} /> :
             <div className="empty muted">レビュー記録を選択してください。</div> : <BookingDetail selection={selected} ctx={ctx} />}
       </aside>
@@ -301,17 +344,35 @@ export function Operations({ ctx }) {
   </>;
 }
 
-function RequestDetail({ selection, ctx }) {
-  const result = useApi(selection ? 'requests?q=' + selection.id : null, ctx.version);
+function RequestDetail({ id, ctx }) {
+  const { data:request, error } = useApi(id ? 'request/' + encodeURIComponent(id) : null, ctx.version);
   const [reason, setReason] = useState('条件の確認が必要');
-  if (!selection) return <div className="empty muted">予約依頼を選択してください。</div>;
-  const request = result.data?.rows[0] ?? selection;
+  const [assignment, setAssignment] = useState('');
+  const unassigned = request?.session === null;
+  const options = useApi(request?.authorized ? 'booking-options/' + encodeURIComponent(request.objectId) : null, ctx.version);
+  if (!id) return <div className="empty muted">予約依頼を選択してください。</div>;
+  if (!request) return <Loading error={error} />;
+  const choices = bookingSessionOptions(options.data?.sessions ?? []);
+  const session = choices.find(choice => choice.value === (unassigned ? assignment : request.session))?.value;
   return <>
-    <h2>{request.pathway}</h2><Status value={request.status} /><p>{request.session}</p>
-    {request.reason && <p>{request.reason}</p>}
+    <div className="detail-caption"><span className="eyebrow">Scheduling Request</span><Status value={request.status} /></div>
+    <dl className="facts">
+      <div><dt>希望セッション</dt><dd>{(request.requestedSession === undefined ? request.session : request.requestedSession) ?? '指定なし'}</dd></div>
+      <div><dt>確定セッション</dt><dd>{request.status === 'booked' ? request.session : '—'}</dd></div>
+      <div><dt>レビュー担当</dt><dd>{ctx.summary.roles[request.reviewedBy] ?? request.reviewedBy}</dd></div>
+      {request.consultant && <div><dt>依頼時の担当医</dt><dd>{request.consultant}</dd></div>}
+      {request.reasonCode && <div><dt>依頼理由</dt><dd>{request.reasonCode}</dd></div>}
+      {request.comment && <div><dt>コメント</dt><dd>{request.comment}</dd></div>}
+      {request.reason && <div><dt>差し戻し理由</dt><dd>{request.reason}</dd></div>}
+    </dl>
     <PathwayDetail id={request.objectId} ctx={ctx} raw={false} />
-    <Button disabled={!request.authorized || ctx.busy} intent="primary" icon="calendar"
-      onClick={() => ctx.act({ kind:'book', id:request.objectId, session:request.session })}>依頼を確定</Button>
+    {request.status === 'reviewed' && !request.authorized && <Callout intent="warning">現在の経路・担当医・権限では、このレビューを使用できません。</Callout>}
+    {request.authorized && (!options.data ? <Loading error={options.error} /> :
+      unassigned && choices.length ? <label className="field">割り当てるセッション<HTMLSelect aria-label="割り当てるセッション" fill value={session ?? ''}
+        options={[{value:'',label:'選択…'}, ...choices]} onChange={e => setAssignment(e.target.value)} /></label> :
+      !session && <Callout intent="warning">{options.data.issue ?? (unassigned ? '現在の制約で利用できる枠がありません。' : '希望セッションは現在利用できません。')}</Callout>)}
+    <Button disabled={!request.authorized || !session || ctx.busy} intent="primary" icon="calendar"
+      onClick={() => ctx.act({ kind:'book', id:request.objectId, session, request:request.id })}>依頼を確定</Button>
     <label className="field">差し戻し理由<HTMLSelect fill value={reason} options={['条件の確認が必要', '利用不可になった', '患者の希望時期が変わった']}
       onChange={e => setReason(e.target.value)} /></label>
     <Button disabled={request.status !== 'reviewed' || ctx.busy} onClick={() => ctx.act({ kind:'declineRequest', id:request.id, reason })}>差し戻す</Button>

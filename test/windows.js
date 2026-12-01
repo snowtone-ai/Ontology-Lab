@@ -73,6 +73,13 @@ try {
   const candidate = session.suggested[0].id;
   const role = page.getByLabel('視点（ロール）');
   await role.selectOption('clinician');
+  await page.goto(origin + '/#operations/pathways/' + candidate);
+  await page.getByRole('button', { name:'予約依頼を作成', exact:true }).click();
+  const request = page.getByRole('dialog', { name:'予約依頼を作成' });
+  await request.getByLabel('希望セッション').waitFor();
+  await page.screenshot({ path:resolve(directory, 'request.png'), fullPage:true });
+  await request.getByRole('button', { name:'閉じる', exact:true }).click();
+  await page.goto(origin + '/#operations/sessions/L-001');
   await page.getByRole('button', { name:'臨床レビュー', exact:true }).click();
   await page.getByText('臨床レビュー済み', { exact:true }).waitFor();
   await role.selectOption('scheduler');

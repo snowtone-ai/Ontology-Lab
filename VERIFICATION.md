@@ -1,6 +1,6 @@
 # 検証記録
 
-2026年12月1日–2日（日本時間）。対象は NHS England FDP の Inpatients CCS。Palantir Foundry Reference Project Aviation は技術参照として扱う。検証は合成環境で実施した。
+2026年12月1日–2日（日本時間）。対象は NHS England FDP の Inpatients CCS。Palantir Foundry Reference Project Aviation は技術参照。検証は合成環境で実施した。
 
 ## 一次資料と設計判断
 
@@ -20,11 +20,12 @@
 | [DPIA p.13](https://www.england.nhs.uk/wp-content/uploads/2025/06/fdp-dpia-inpatient-css.pdf#page=13)・[Sussex 研修資料 p.2](https://imtguides.uhsussex.nhs.uk/FDP/Guides/FDP%20Modules%20Overview.pdf#page=2) | 公開資料の架空データ画面は上部の機能・リストタブ、左の絞り込み、横長の一覧、行から開く詳細を使用。Labは6モードの左ナビ、上の拠点・診療科・担当医フィルター、ページング、右の常設詳細を採用。行の選択、表示列の追加・削除・順序変更、名前付きビューの保存に対応。Labの保存ビューはロール別のブラウザ設定。 |
 | [Sussex 研修資料 p.5](https://imtguides.uhsussex.nhs.uk/FDP/Guides/FDP%20Modules%20Overview.pdf#page=5) | 元画面は選択した行の状態で操作ボタンが変わる。Labでは候補選択、臨床レビュー、予約依頼の確定・差し戻し、患者の予約可能日・担当医・優先度の変更、取消を対象にした。一括選択、Close Encounter、任意の Theatre Session 追加、Trust固有のタスク割当は未実装。 |
 | [NHS 公式製品デモ 0:03](https://www.youtube.com/watch?v=zopIMaO1CMo&t=3s)・[0:20](https://www.youtube.com/watch?v=zopIMaO1CMo&t=20s) | 製品デモでは専用ハブから業務モジュールを選び、期間・診療科・担当医別の稼働状況からセッションへ進む。Labではモジュールタブから、診療科と週のヒートマップを開き、期間・拠点・担当医を絞り込んでセッションへ進む。稼働率の分子は予約分、分母は稼働可能な手術室時間。 |
-| [NHS 公式製品デモ 0:50](https://www.youtube.com/watch?v=zopIMaO1CMo&t=50s)・[1:20](https://www.youtube.com/watch?v=zopIMaO1CMo&t=80s)・[1:50](https://www.youtube.com/watch?v=zopIMaO1CMo&t=110s)・[2:20](https://www.youtube.com/watch?v=zopIMaO1CMo&t=140s) | Labではセッション、6-4-2レビュー、予約依頼、処理履歴を個別に追える。公開デモで確認した振替依頼、個別課題の手動追加・却下、担当割当とコメント、セッション未指定の予約依頼、理由選択、Diary表示は未実装。 |
+| [NHS 公式製品デモ 0:50](https://www.youtube.com/watch?v=zopIMaO1CMo&t=50s)・[1:20](https://www.youtube.com/watch?v=zopIMaO1CMo&t=80s)・[2:20](https://www.youtube.com/watch?v=zopIMaO1CMo&t=140s) | Labではセッション、6-4-2レビュー、予約依頼、処理履歴を個別に追える。公開デモで確認した枠の振替依頼、個別課題の手動追加・却下、課題の担当割当とコメント、Diary表示は未実装。 |
+| [NHS 公式製品デモ 1:50・予約依頼](https://www.youtube.com/watch?v=zopIMaO1CMo&t=110s) | Labでは希望セッションを省略でき、依頼理由とコメントを保存できる。予約担当は現在の診療科・担当医・日程・容量の条件から枠を選び、確定時に条件を再評価する。依頼時の指定と確定枠を区別し、Traceを関連付ける。理由分類はLabの再構築。担当医と予定時間は経路から表示し、依頼画面での上書きは未対応。 |
 | [Foundry Pipeline Builder の画面](https://www.palantir.com/docs/foundry/pipeline-builder/navigation#edit) | 公式画面の入出力・変換ノードと、選択ノードのデータプレビューを比較。Labでは定義済みのノードを選び、実データを表示して照合・履歴・鮮度を変更し、取込を実行する。自由なグラフ編集、複数の実行環境、ブランチ提案の製品操作には未対応。 |
 | [Foundry AIP Logic の画面](https://www.palantir.com/docs/foundry/logic/getting-started#application-interface) | 公式画面は入力・ブロック・出力の編集、Debugger、Runパネル。Labは入力と出力、実行前に選ぶ業務タスク、提案を提示し、ツール実行とActionは Explorer に記録する。汎用ブロック編集、モデル選択、公式AIP実行環境は未対応。 |
 
-公式製品デモの該当場面、研修資料と製品ドキュメントの画面、LabのWindows Chromeスクリーンショットを照合した。`npm.cmd run verify:windows` が `output/playwright/windows-*/` に `operations.png`、`overview.png`、`pipeline.png`、`trace.png`、`aip.png`、`compact.png` を出力する。Chesterfield と Aviation の動画は公開字幕で照合した。非公開テナント操作は **NOT VERIFIED**。
+公式製品デモの該当場面、研修資料と製品ドキュメントの画面、LabのWindows Chromeスクリーンショットを照合した。`npm.cmd run verify:windows` が `output/playwright/windows-*/` に `operations.png`、`overview.png`、`request.png`、`pipeline.png`、`trace.png`、`aip.png`、`compact.png` を出力する。Chesterfield と Aviation の動画は公開字幕で照合した。非公開テナント操作は **NOT VERIFIED**。
 
 ## 製品対応
 
@@ -50,16 +51,16 @@ Windows ビルド26300、AMD Ryzen 5 7430U、RAM 15.4 GiB、Node 24.14.0。Chrom
 
 | 測定項目 | 目標 | 実測 |
 |---|---:|---:|
-| 新規DBで起動し集計API応答 | 3,000ms | 961ms |
-| Chromeで業務一覧と選択行の操作を表示 | 3,000ms | 651ms |
-| 集計API p95（30回） | 250ms | 8ms |
-| 取込Action p95（15回） | 500ms | 316ms |
-| 84日比較 | 2,000ms | 419ms |
-| 既存DBでプロセス再起動し集計API応答 | 参考 | 704ms |
+| 新規DBで起動し集計API応答 | 3,000ms | 909ms |
+| Chromeで業務一覧と選択行の操作を表示 | 3,000ms | 945ms |
+| 集計API p95（30回） | 250ms | 10ms |
+| 取込Action p95（15回） | 500ms | 350ms |
+| 84日比較 | 2,000ms | 520ms |
+| 既存DBでプロセス再起動し集計API応答 | 参考 | 691ms |
 
 初期画面は待機3,773件、18週以上1,180件、予約427件、84日以内の利用可能時間に対する予約分42.0%。Chromeから `RTT-00661` を予約し、プロセス再起動後に `L-001` の予約として確認。390px幅の Chrome で横全体のオーバーフローがないことを確認した。表とタブは領域内を横スクロールする。
 
-ビルド、サーバーテスト3件、ChromeとEdgeでそれぞれE2E 2件が通過。通常起動の4173番ポートでもHTTP応答、初期4,200経路、患者キー照合のプレビュー、14日間の稼働状況APIを確認した。
+ビルド、サーバーテスト3件、ChromeとEdgeでそれぞれE2E 3件が通過。枠未指定の依頼は、理由とコメントを入力し、リロード後に依頼を開き、予約担当として割り当て・確定し、元の依頼へつながるTraceを確認した。サーバーテストではロール不一致、重複依頼、誤った依頼ID、担当医変更後の旧レビューの利用防止も確認した。
 
 同じ予約を確定した後の14日比較。充足率の分母は、既存予約を差し引いた手術室の空き6,135分。
 
@@ -83,7 +84,7 @@ Windows ビルド26300、AMD Ryzen 5 7430U、RAM 15.4 GiB、Node 24.14.0。Chrom
 | 全モードの統合 | PASS | Browser E2Eで、現場シナリオと別タブの業務画面、導入時の設定と作業リスト、取込とEPR行・Traceを照合。 |
 | 業務シミュレーション | PASS | 同じ入力・容量で比較。候補、予約時間、臨床優先度、待機週を実処理で算出。 |
 | System Explorer | PASS | 予約成功と拒否、書き込み、ステップ実行、医師欠勤と次の取込で関連Traceを確認。 |
-| Gemini / AIP | BLOCKED | キーと公式 SDK でモデル情報取得は成功。Google AI Studioのプロジェクト課金状態・有効な無料枠はログインが必要。生成は未実行。代替応答でツール呼び出し・提案・権限・承認を検証。 [モデル](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite)・[料金](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite) |
+| Gemini / AIP | BLOCKED | キーと公式SDKでモデル情報取得は成功。AI Studioのプロジェクト課金状態・無料枠の確認にはログインが必要。Cloud CLIにも有効なログイン・アプリケーション認証情報がなかった。生成は未実行。代替応答でツール呼び出し・提案・権限・承認を検証。 [モデル](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite)・[料金](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite)・[課金情報API](https://docs.cloud.google.com/billing/docs/reference/rest/v1/projects/getBillingInfo) |
 | 学習実験 | PASS | 合成データ、現場条件、権限、Linkを変更し、保存・復元。初期状態は同じシードで再生成。 |
 | 実行品質 | PASS | production build、Windowsの起動・再起動、Chrome・Edge、性能を検証。 |
 | Evidence integrity | PASS | UIの出典と区分 FACT、REAL DATA、RECONSTRUCTED、SYNTHETIC、UNKNOWN。 |

@@ -170,7 +170,7 @@ function Functions({ ctx }) {
     <div className="section-title"><h3>業務 Action Types</h3><EvidenceButton id="actions" open={ctx.openEvidence} /></div>
     <DataTable rows={[
       {id:'alert', label:'Validate Alert', policy:'臨床・品質担当', trigger:'対象が待機中でアラートがある'},
-      {id:'review', label:'Clinical Review', policy:'臨床担当', trigger:'候補が制約を満たす'},
+      {id:'review', label:'Clinical Review / Booking Request', policy:'臨床担当', trigger:'経路を確認。希望枠がある場合は制約を評価'},
       {id:'book', label:'Commit Booking', policy:'予約担当', trigger:'臨床レビュー済みで制約を再評価'},
       {id:'apply', label:'Apply EPR Correction', policy:'品質担当', trigger:'対象申請が処理待ち'},
     ]} columns={[[ 'label','Action Type' ],['policy','実行権限'],['trigger','適用条件']]} />

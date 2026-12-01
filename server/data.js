@@ -1,4 +1,5 @@
 export const specialties = ['Orthopaedics', 'General Surgery', 'Urology', 'ENT', 'Gynaecology', 'Ophthalmology'];
+export const bookingRequestReasons = ['臨床優先度', '長期待機', '延期後の再調整', 'その他'];
 export const initialDesign = {
   identity: 'crosswalk', dedupe: true, freshness: 24, lateThreshold: 18,
   ranking: 'priority', allowSchedulerReview: false, automation: true,
