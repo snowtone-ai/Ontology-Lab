@@ -1,0 +1,11 @@
+.git/
+.vercel/
+.env*
+var/
+output/
+dist/
+node_modules/
+.playwright-cli/
+playwright-report/
+test-results/
+test/

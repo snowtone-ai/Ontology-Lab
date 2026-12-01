@@ -47,6 +47,7 @@ function App() {
     return () => window.removeEventListener('hashchange', read);
   }, []);
   useEffect(() => {
+    if (summary?.hosted !== false) return;
     const stream = new EventSource('/api/events');
     const update = () => {
       if (!inFlight.current) setVersion(current => current + 1);
@@ -54,7 +55,20 @@ function App() {
     stream.addEventListener('message', update);
     stream.addEventListener('open', update);
     return () => stream.close();
-  }, []);
+  }, [summary?.hosted]);
+  useEffect(() => {
+    if (!summary?.hosted) return;
+    const refresh = async () => {
+      if (document.hidden || inFlight.current) return;
+      try {
+        const next = await api('summary');
+        if (next.revision !== summary.revision && !inFlight.current) setVersion(current => current + 1);
+      } catch { /* A temporary failure leaves the last snapshot visible. */ }
+    };
+    const timer = setInterval(refresh, 15000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
+  }, [summary?.hosted, summary?.revision]);
   const navigate = (mode, tab, target) => { window.location.hash = [mode, tab ?? (target ? 'sessions' : ''), target ? encodeURIComponent(target) : ''].filter(Boolean).join('/'); };
   const act = async (command, endpoint = 'command', onError) => {
     if (inFlight.current) return;
@@ -88,7 +102,7 @@ function App() {
         </a>)}
       </div>)}</nav>
       <div className="sidebar-foot"><button type="button" onClick={() => setSource('index')}><Icon icon="citation" size={16} /> 根拠と出典 <Icon icon="chevron-right" size={14} /></button>
-        <div><span className="pulse" /> ローカル実験環境</div>
+        <div><span className="pulse" /> {summary?.hosted ? 'オンライン実験環境' : 'ローカル実験環境'}</div>
       </div>
     </aside>
     <div className="workspace">

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "regions": ["hnd1"],
+  "functions": { "api/gateway.js": { "includeFiles": "dist/index.html" } },
+  "routes": [
+    { "src": "^/$", "dest": "/api/gateway?__labPath=index" },
+    { "src": "^/index\\.html$", "dest": "/api/gateway?__labPath=index" },
+    { "src": "^/api/(.*)$", "dest": "/api/gateway?__labPath=$1" },
+    { "handle": "filesystem" }
+  ]
+}

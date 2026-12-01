@@ -4,6 +4,12 @@ NHS England の Inpatients CCS を題材に、入院待機リストと選択的�
 
 ## 起動
 
+### Vercel
+
+[オンライン版](https://ontology-lab-pi.vercel.app) は Windows の起動状態に関係なく開けます。ブラウザの認証画面でユーザー名 `lab` と設定済みのパスワードを入力します。オンライン版は合成データから始まり、予約・設定・実験・Trace を非公開の Vercel Blob に保存します。ローカルの `var/lab.sqlite` は別の世界として保持します。オンライン版では Gemini API は無効です。
+
+### Windows
+
 Windows PowerShell でリポジトリのルートを開き、Node.js v24.14.0 以上で実行します。
 
 ```powershell
