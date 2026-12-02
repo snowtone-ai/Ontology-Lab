@@ -4,6 +4,7 @@ import { ActionTypeManager, ObjectActions } from './action-types.jsx';
 import { Comparison } from './discovery.jsx';
 import { evidence, products } from './evidence.js';
 import { InterfaceObjects, RegisteredInterfaces } from './interfaces.jsx';
+import { bookingExample } from './model-guide-data.js';
 import { ModelGuide, ProductMap } from './model-guide.jsx';
 import { PathwayDetail } from './operations.jsx';
 import { RegisteredLinks, RegisteredObjects, RegisteredTypes } from './ontology.jsx';
@@ -183,8 +184,9 @@ function Objects({ ctx }) {
 }
 
 function Functions({ ctx }) {
-  const [session, setSession] = useState('L-001');
-  const [id, setId] = useState('RTT-00001');
+  const showExample = ctx.target === 'booking-example';
+  const [session, setSession] = useState(showExample ? bookingExample.session : 'L-001');
+  const [id, setId] = useState(showExample ? bookingExample.pathway : 'RTT-00001');
   const [result, setResult] = useState(null);
   return <div className="stack"><section className="panel detail">
     <h2>CheckBookingEligibility</h2><p>予約確定で使用する制約判定を、Object IDを指定して呼び出します。</p>
@@ -280,17 +282,18 @@ export function Platform({ ctx }) {
   const [title, description, root] = instructions[tab];
   const section = (tab === 'ontology' && ['types','links','interfaces'].includes(ctx.target) ||
     tab === 'functions' && ctx.target === 'action-types') ? ctx.target : null;
+  const scrollToTop = tab === 'model-guide' ? tab : tab === 'functions' && ctx.target === 'booking-example' ? ctx.target : null;
   useEffect(() => {
     if (section) document.getElementById('platform-' + section)?.scrollIntoView({ block:'start' });
   }, [section]);
   useEffect(() => {
-    if (tab === 'model-guide') window.scrollTo(0, 0);
-  }, [tab]);
+    if (scrollToTop) window.scrollTo(0, 0);
+  }, [scrollToTop]);
   const selections = {
     home: <Project ctx={ctx} />, connection: <Connections ctx={ctx} />, datasets: <Connections ctx={ctx} datasets />,
     lineage: <section className="panel detail"><h2>ソースから業務結果まで</h2><p>EPR、術前評価、ロスターを一つのパイプラインに入力します。取込と書き込みの因果を Explorer で調べられます。</p>
       <Button icon="flows" intent="primary" onClick={() => ctx.navigate('explorer')}>Data Lineageを開く</Button></section>,
-    pipeline: <Pipeline ctx={ctx} />, ontology: <Ontology ctx={ctx} />, objects: <Objects key={ctx.target} ctx={ctx} />, functions: <Functions ctx={ctx} />,
+    pipeline: <Pipeline ctx={ctx} />, ontology: <Ontology ctx={ctx} />, objects: <Objects key={ctx.target} ctx={ctx} />, functions: <Functions key={ctx.target} ctx={ctx} />,
     'model-guide': <ModelGuide ctx={ctx} />, workshop: <Workshop key={ctx.target} ctx={ctx} />,
     developer: <Developer ctx={ctx} />,
     security: <section className="panel detail"><h2>Action 権限</h2><p>選んだ視点 · {ctx.summary.roles[ctx.role]}。共有Lab内でサーバーが役割と適用条件を確認します。</p>

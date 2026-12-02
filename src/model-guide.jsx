@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button, Icon, Tag } from '@blueprintjs/core';
 import { products } from './evidence.js';
-import { actionFlows, buildRecipe, modelObjects } from './model-guide-data.js';
+import { actionFlows, bookingExample, buildRecipe, modelObjects } from './model-guide-data.js';
 import { EvidenceButton, Subnav } from './ui.jsx';
 
 const productPhases = [
@@ -127,7 +127,9 @@ function ActionDiagram({ ctx }) {
         {index < flow.steps.length - 1 && <span className="phase-arrow" aria-hidden="true"><Icon icon="arrow-right" size={14} /></span>}
       </li>)}
     </ol>
+    {selected === 'booking' && <p>初期データでは <code>{bookingExample.pathway}</code> の担当医は <code>ST-3</code> です。同じ担当医の <code>{bookingExample.session}</code> は予約候補になり、担当医が <code>ST-1</code> の <code>L-001</code> は制約で外れます。現在の条件は適合性関数で確認できます。</p>}
     <div className="actions"><OpenScreen ctx={ctx} primary route={flow.route} />
+      {selected === 'booking' && <OpenScreen ctx={ctx} route={['この例を適合性関数で開く','platform','functions','booking-example']} />}
       <OpenScreen ctx={ctx} route={['Action Type の一覧','platform','functions']} />
       <OpenScreen ctx={ctx} route={['Trace を開く','explorer']} /></div>
   </>;
