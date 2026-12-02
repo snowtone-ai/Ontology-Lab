@@ -317,7 +317,16 @@ test('assigns a theatre task, hands it off, and resolves it against a booked cas
 
 test('repairs a foreign-key link and uses it in a Workshop Action through EPR reconciliation', async ({ page }, testInfo) => {
   test.setTimeout(60000);
-  await page.goto('/#platform/ontology');
+  await page.goto('/#platform/home');
+  const productMap = page.getByRole('region', { name:'製品をどの順番で使うか' });
+  await productMap.getByRole('button', { name:'Pipeline Builder', exact:true }).click();
+  await expect(productMap.getByText(/定義済みグラフの照合/)).toBeVisible();
+  await productMap.getByRole('button', { name:'Ontology の構築図を開く' }).click();
+  await page.getByRole('button', { name:/Patient 患者/ }).click();
+  await expect(page.getByRole('table').getByText('patients.mrn', { exact:true })).toBeVisible();
+  await page.getByRole('button', { name:'構築手順', exact:true }).click();
+  await expect(page.getByText('経路履歴 / PathwayHistory', { exact:true })).toBeVisible();
+  await page.getByRole('button', { name:'Object Type の登録画面へ' }).click();
   const add = page.getByRole('button', { name:'Object Typeを作成', exact:true });
   await expect(add).toBeDisabled();
   await role(page, 'fde');

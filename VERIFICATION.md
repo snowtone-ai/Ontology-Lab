@@ -57,6 +57,22 @@
 
 製品の位置づけは [Foundry application reference](https://www.palantir.com/docs/foundry/getting-started/application-reference)、[Ontology Manager](https://www.palantir.com/docs/foundry/ontology-manager/overview)、[Workshop](https://www.palantir.com/docs/foundry/workshop/overview)、[Object edits](https://www.palantir.com/docs/foundry/object-edits/overview) を参照。UIは Apache-2.0 の [Palantir Blueprint](https://github.com/palantir/blueprint) と独自レイアウトを使用。
 
+[製品対応表の図解](https://ontology-lab-pi.vercel.app/#platform/home) では製品を工程順に表示し、各画面を開ける。[Ontology の構築図](https://ontology-lab-pi.vercel.app/#platform/model-guide) では、合成データの列から命名、主キー、属性、Link、Action、Workshop を構成する。
+
+```mermaid
+---
+config:
+  theme: neutral
+  look: classic
+---
+flowchart LR
+    E["EPR の現行行と履歴行"] -->|"行ID row で識別"| H["経路履歴<br/>PathwayHistory"]
+    E -->|"更新時刻で現行行を選択"| C["現在の経路<br/>CurrentPathway"]
+    H -->|"id → sourceId"| C
+    C -->|"現行経路と術前評価を検証"| A["予約可能日の変更申請<br/>deferBooking"]
+    A -->|"申請 → 適用 → 再取込"| L["Change Log<br/>requested → applied → confirmed"]
+```
+
 ## Windows・ブラウザ・実測
 
 Windows ビルド26300、AMD Ryzen 5 7430U、RAM 15.4 GiB、Node 24.14.0。Chrome 158.0.8127.90 と Edge 158.0.4370.45。単一PC、初期4,200経路。外部APIを使わず、ローカルの本番ビルドで検証した。

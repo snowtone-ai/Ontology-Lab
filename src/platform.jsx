@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button, Callout, HTMLSelect, Icon, InputGroup, Tag } from '@blueprintjs/core';
 import { ActionTypeManager, ObjectActions } from './action-types.jsx';
 import { Comparison } from './discovery.jsx';
 import { evidence, products } from './evidence.js';
 import { InterfaceObjects, RegisteredInterfaces } from './interfaces.jsx';
+import { ModelGuide, ProductMap } from './model-guide.jsx';
 import { PathwayDetail } from './operations.jsx';
 import { RegisteredLinks, RegisteredObjects, RegisteredTypes } from './ontology.jsx';
 import { DataTable, EvidenceButton, Heading, Json, Loading, PagedTable, pathwayColumns, useApi } from './ui.jsx';
@@ -27,6 +28,7 @@ const instructions = {
   lineage: ['Data Lineage', '取得、変換、Object、業務結果までの依存関係をたどる。', 'aviationStructure'],
   pipeline: ['Pipeline Builder', 'キー、重複、鮮度と派生値の変換を実行する。', 'pipelineDesign'],
   ontology: ['Ontology Manager', 'Object Type、Properties、Link、Interface、Action Type の構成を調べる。', 'ontology'],
+  'model-guide': ['Ontology の構築図', '元データの列から、Object の名前・属性・Link・Action を決める過程をたどる。', 'design'],
   objects: ['Object Explorer', 'フィルターでObjectを探索し、関連するソースやLinkをたどる。', 'ontology'],
   functions: ['Functions & Action Types', '同じサーバー関数で、経路が選んだ手術室に適合するか検証する。', 'actions'],
   workshop: ['Workshop', '同じOntologyを操作するローカル業務アプリを作成・起動する。', 'workshop'],
@@ -59,6 +61,7 @@ function Project({ ctx }) {
         onChange={e => ctx.act({ kind:'project', resource, folder:e.target.value })} /></label>
     </div>
     <div className="section-title"><h3>製品対応表</h3><EvidenceButton id="platform" open={ctx.openEvidence} /></div>
+    <ProductMap ctx={ctx} />
     <label className="field">表示フォルダー<HTMLSelect value={folder} options={[{value:'all',label:'すべて'}, ...folders]}
       onChange={e => selectFolder(e.target.value)} /></label>
     <DataTable rows={products.filter(([, , , id]) => folder === 'all' || (ctx.summary.folders[id] ?? '') === folder)
@@ -116,7 +119,9 @@ function Pipeline({ ctx }) {
 function Ontology({ ctx }) {
   const [patient, setPatient] = useState(ctx.summary.design.patientLabel);
   const [pathway, setPathway] = useState(ctx.summary.design.pathwayLabel);
-  return <section className="panel detail"><h2>Ontology workspace</h2>
+  return <section className="panel detail">
+    <div className="section-title"><h2>Ontology workspace</h2>
+      <Button icon="diagram-tree" onClick={() => ctx.navigate('platform','model-guide')}>Ontology の構築図</Button></div>
     <div className="setting-grid">
       <label className="field">Patient Object Type<InputGroup value={patient} maxLength={40} onChange={e => setPatient(e.target.value)} />
         <Button disabled={!patient.trim() || patient === ctx.summary.design.patientLabel} onClick={() => ctx.act({ kind:'design', key:'patientLabel', value:patient })}>名称を更新</Button></label>
@@ -130,9 +135,9 @@ function Ontology({ ctx }) {
       {id:'alert', label:'Elective Alert', origin:'Derived flags', properties:'id, pathway, reasons, acknowledged'},
     ]} columns={[[ 'label','Object Type' ],['origin','Datasource'],['properties','Properties']]} />
     <div className="setting-grid"><Setting name="linkReadiness" ctx={ctx} /><Setting name="allowSchedulerReview" ctx={ctx} /></div>
-    <RegisteredTypes ctx={ctx} />
-    <RegisteredLinks ctx={ctx} />
-    <RegisteredInterfaces ctx={ctx} />
+    <div id="platform-types"><RegisteredTypes ctx={ctx} /></div>
+    <div id="platform-links"><RegisteredLinks ctx={ctx} /></div>
+    <div id="platform-interfaces"><RegisteredInterfaces ctx={ctx} /></div>
   </section>;
 }
 
@@ -200,7 +205,7 @@ function Functions({ ctx }) {
     ]} columns={[[ 'label','Action Type' ],['policy','実行権限'],['trigger','適用条件']]} />
     <div className="actions"><Button onClick={() => ctx.navigate('operations')}>業務アプリで実行</Button>
       <Button onClick={() => ctx.navigate('explorer')}>Action Log</Button></div>
-  </section><ActionTypeManager ctx={ctx} /></div>;
+  </section><div id="platform-action-types"><ActionTypeManager ctx={ctx} /></div></div>;
 }
 
 function AI({ ctx }) {
@@ -273,12 +278,20 @@ function Analytics({ ctx }) {
 export function Platform({ ctx }) {
   const tab = Object.hasOwn(instructions, ctx.tab) ? ctx.tab : 'home';
   const [title, description, root] = instructions[tab];
+  const section = (tab === 'ontology' && ['types','links','interfaces'].includes(ctx.target) ||
+    tab === 'functions' && ctx.target === 'action-types') ? ctx.target : null;
+  useEffect(() => {
+    if (section) document.getElementById('platform-' + section)?.scrollIntoView({ block:'start' });
+  }, [section]);
+  useEffect(() => {
+    if (tab === 'model-guide') window.scrollTo(0, 0);
+  }, [tab]);
   const selections = {
     home: <Project ctx={ctx} />, connection: <Connections ctx={ctx} />, datasets: <Connections ctx={ctx} datasets />,
     lineage: <section className="panel detail"><h2>ソースから業務結果まで</h2><p>EPR、術前評価、ロスターを一つのパイプラインに入力します。取込と書き込みの因果を Explorer で調べられます。</p>
       <Button icon="flows" intent="primary" onClick={() => ctx.navigate('explorer')}>Data Lineageを開く</Button></section>,
     pipeline: <Pipeline ctx={ctx} />, ontology: <Ontology ctx={ctx} />, objects: <Objects key={ctx.target} ctx={ctx} />, functions: <Functions ctx={ctx} />,
-    workshop: <Workshop key={ctx.target} ctx={ctx} />,
+    'model-guide': <ModelGuide ctx={ctx} />, workshop: <Workshop key={ctx.target} ctx={ctx} />,
     developer: <Developer ctx={ctx} />,
     security: <section className="panel detail"><h2>Action 権限</h2><p>選んだ視点 · {ctx.summary.roles[ctx.role]}。共有Lab内でサーバーが役割と適用条件を確認します。</p>
       <DataTable rows={Object.entries(ctx.summary.availableRoles).map(([id, roles]) => ({ id, roles:roles.map(r => ctx.summary.roles[r]).join(' / ') }))}
@@ -292,6 +305,9 @@ export function Platform({ ctx }) {
     </Heading>
     <div className="platform-grid split">
       <aside className="panel source-list"><div className="panel-header"><h2>リソース</h2></div>
+        <div><button className={tab === 'model-guide' ? 'selected' : ''} onClick={() => ctx.navigate('platform','model-guide')}>
+          <Icon icon="diagram-tree" size={14} /><span>Ontology の構築図</span>
+        </button></div>
         {products.map(([state, name, , id, source]) => <div key={id}>
           <button className={id === tab ? 'selected' : ''} onClick={() => ctx.navigate('platform',id)}>
             <Icon icon={['pipeline','connection','lineage'].includes(id) ? 'flows' : id === 'ai' ? 'flash' : 'application'} size={14} />

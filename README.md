@@ -8,6 +8,8 @@ NHS England の Inpatients CCS を題材に、入院待機リストと選択的�
 
 [オンライン版](https://ontology-lab-pi.vercel.app) はログイン不要で、Windows の起動状態に関係なく開けます。オンライン版は合成データから始まり、予約・設定・実験・Trace を利用者全員で共有します。保存には非公開の Vercel Blob を使います。ローカルの `var/lab.sqlite` は別の世界として保持します。オンライン版では Gemini API は無効です。
 
+[製品対応表の図解](https://ontology-lab-pi.vercel.app/#platform/home) と [Ontology の構築図](https://ontology-lab-pi.vercel.app/#platform/model-guide) から、取り込んだデータが業務画面で使えるようになるまでの工程をたどれます。
+
 ### Windows
 
 Windows PowerShell でリポジトリのルートを開き、Node.js v24.14.0 以上で実行します。

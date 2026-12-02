@@ -236,7 +236,8 @@ export function Deployment({ ctx }) {
         </Callout>}
         {id === 'model' && <dl className="facts"><div><dt>Patient → RTT Pathway</dt><dd>1 : N</dd></div><div><dt>RTT Pathway → Pre-op</dt><dd>0 : 1</dd></div>
           <div><dt>Theatre Session → Booking</dt><dd>1 : N</dd></div><div><dt>Pathway → Change Log</dt><dd>1 : N</dd></div></dl>}
-        <div className="actions"><Button intent="primary" icon="arrow-right" onClick={() => ctx.navigate(mode, tab)}>この段階を操作する</Button></div>
+        <div className="actions"><Button intent="primary" icon="arrow-right" onClick={() => ctx.navigate(mode, tab)}>この段階を操作する</Button>
+          {id === 'model' && <Button icon="diagram-tree" onClick={() => ctx.navigate('platform','model-guide','build')}>Ontology の構築手順を開く</Button>}</div>
         <hr /><EvidenceBody entry={evidence[evidenceId]} open={ctx.openEvidence} />
       </section>
     </div>
