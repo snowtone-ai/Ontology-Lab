@@ -137,8 +137,8 @@ export function ModelGuide({ ctx }) {
   const recipeIndex = buildRecipe.findIndex((_, index) => ctx.target === 'build-' + (index + 1));
   const tab = recipeIndex >= 0 ? 'build' : guideTabs.some(([id]) => id === ctx.target) ? ctx.target : 'structure';
   return <section className="panel detail model-guide">
-    <div className="detail-caption"><Tag minimal>RECONSTRUCTED</Tag><EvidenceButton id="unknown" open={ctx.openEvidence} /></div>
-    <p className="muted">Ontology Lab の実装を、初期の合成データで説明します。NHS の実際の内部スキーマや設計判断は公開資料で確認できません。</p>
+    <div className="detail-caption"><Tag minimal>RECONSTRUCTED</Tag><EvidenceButton id="inputSpec" open={ctx.openEvidence} /></div>
+    <p className="muted">Ontology Lab の実装を、初期の合成データで説明します。NHS の公開入力仕様を参照しています。各 Trust の内部構成や設計判断は公開資料から確定できません。</p>
     <Subnav tabs={guideTabs} current={tab} change={value => ctx.navigate('platform','model-guide',value)} label="Ontology 設計図" />
     {tab === 'structure' ? <ObjectDiagram ctx={ctx} /> : tab === 'build' ? <BuildSteps ctx={ctx} current={Math.max(0,recipeIndex)} /> : <ActionDiagram ctx={ctx} />}
   </section>;

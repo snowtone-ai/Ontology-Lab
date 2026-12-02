@@ -27,13 +27,13 @@ export const modelObjects = [
     source:'手術枠 + ロスター・休暇 + 手術室 + 病床 + 予約台帳',
     reason:'枠を独立させると、1つの枠に複数の経路を割り当て、残り時間と病床を候補全体で計算できます。設備の稼働と担当者の勤務も枠の属性に集約します。',
     fields:[
-      ['sessions.id / day / slot / minutes', 'id / date / slot / minutes', '主キーは L-001 など。業務基準日から日付を導出し、分単位で容量を持つ。'],
+      ['sessions.id / day / slot / minutes', 'id / date / slot / minutes', '主キーは L-001 など。固定のシミュレーション起点に day を足して日付を出し、分単位で容量を持つ。'],
       ['sessions.rosterKey → staff.rosterKey', 'staff / availability', '担当医IDと、休暇・手術室稼働・麻酔カバーを加味した稼働可否。'],
       ['sessions.theatre / bedGroup → 設備・病床の台帳', 'site / equipment / beds', '拠点、設備の一覧、病床数。'],
-      ['確定済みの Booking', 'booked / planned / usedBeds', '予約件数、予約済み時間、使用病床数。'],
+      ['予約台帳の Booking', 'booked / planned / usedBeds', '件数と時間は booked のみ。病床は、入院を伴う booked と completed を数える。'],
     ], screen:['手術セッションを開く','operations','sessions','L-001'] },
   { name:'Booking', label:'確定予約', id:'確定時に UUID', role:'模擬予約台帳のレコード', source:'予約確定（book）の出力',
-    reason:'経路と枠を別々に管理し、予約を間に置くことで、どの臨床レビューを根拠に、誰がいつどの枠を確保したかを追跡できます。Lab では模擬予約台帳に保持し、取消・実施の状態も保存します。初期配置の予約にはレビューや Trace が付かない場合があります。',
+    reason:'経路と枠を別々に管理し、予約を間に置くことで、どの臨床レビューを根拠に、誰がいつどの枠を確保したかを追跡できます。Lab では模擬予約台帳に保持し、取消・実施の状態も保存します。初期配置の予約は BASE- で始まり、レビューや Trace を持ちません。',
     fields:[
       ['Pathway.sourceId + Patient.id + Session.id', 'pathway / patient / session · 文字列', '経路・患者・枠を参照する。'],
       ['臨床レビュー + 確定の実行', 'request / actor / trace / status', 'レビュー依頼ID、実行ロール、Trace ID。確定時の状態は booked。'],
