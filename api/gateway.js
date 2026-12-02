@@ -1,4 +1,3 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +11,6 @@ import { Lab } from '../server/engine.js';
 const world = 'ontology-lab/world.sqlite.gz';
 const compress = promisify(gzip);
 const decompress = promisify(gunzip);
-const digest = value => createHash('sha256').update(value).digest();
 let cache;
 
 async function currentWorld() {
@@ -25,25 +23,12 @@ async function currentWorld() {
 }
 
 export default async function gateway(request, response) {
-  const password = process.env.LAB_ACCESS_PASSWORD?.trim();
-  if (!password) return send(response, { error:'アクセス設定がありません' }, 503);
-  const credential = 'Basic ' + Buffer.from('lab:' + password).toString('base64');
-  if (!timingSafeEqual(digest(request.headers.authorization ?? ''), digest(credential))) {
-    response.setHeader('WWW-Authenticate', 'Basic realm="Ontology Lab", charset="UTF-8"');
-    return send(response, { error:'Ontology Lab のログインが必要です' }, 401);
-  }
   let directory;
   let lab;
   try {
     const origin = 'https://' + request.headers.host;
     const url = new URL(request.url, origin);
     const forwarded = url.searchParams.get('__labPath');
-    if (url.pathname === '/' || forwarded === 'index') {
-      if (!['GET','HEAD'].includes(request.method)) return send(response, { error:'未対応のメソッドです' }, 405);
-      const html = await readFile(join(process.cwd(), 'dist', 'index.html'));
-      response.writeHead(200, { 'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'private, no-store' });
-      return response.end(request.method === 'HEAD' ? undefined : html);
-    }
     if (forwarded !== null) {
       if (url.pathname === '/api/gateway') url.pathname = '/api/' + forwarded;
       url.searchParams.delete('__labPath');

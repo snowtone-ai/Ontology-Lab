@@ -142,6 +142,6 @@ Workshopで待機中の経路と件数を表示する下書きを作り、公開
 
 ## Vercel 本番
 
-- [Ontology Lab](https://ontology-lab-pi.vercel.app) を Vercel Hobby に配信し、Chrome でログイン、FDE のデータ取込、別のブラウザセッションでの 4,200 件と新しい Trace の取得を確認した。
-- 匿名アクセスはトップページと API が HTTP 401。異なるオリジンからの書き込みは HTTP 403。同じリビジョンに対する並行書き込みでは一方が成功し、もう一方は HTTP 409。前回のデプロイで保存した Trace を再デプロイ後にも取得できた。
+- [Ontology Lab](https://ontology-lab-pi.vercel.app) を Vercel Hobby に配信。認証情報を持たない新規 Chrome セッションでトップページと業務詳細を表示し、トップページ、`/index.html`、サマリー API、既存の Trace が HTTP 200 になることを確認した。
+- ログイン廃止前の本番では、FDE のデータ取込と別セッションでの 4,200 件の取得を確認した。同じリビジョンへの並行書き込みでは一方が成功し、もう一方は HTTP 409。異なるオリジンからの書き込みが HTTP 403 になることはログイン廃止後にも確認した。
 - 本番版のデータは合成データから開始し、非公開 Blob に保存する。Gemini は本番版で無効。Windows の SQLite と Gemini の検証結果は上記のローカル版を対象とする。
