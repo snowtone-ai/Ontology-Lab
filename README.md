@@ -1,6 +1,6 @@
 # Ontology Lab
 
-NHS England の Inpatients CCS を題材に、入院待機リストと選択的手術の業務を操作する Windows ローカル環境です。Foundry Reference Project Aviation のデータ統合、Ontology、Action、業務アプリの構成を技術参照にしています。
+NHS England の Inpatients CCS を題材に、入院待機リストと選択的手術の業務を操作する学習アプリです。Foundry Reference Project Aviation のデータ統合、Ontology、Action、業務アプリの構成を技術参照にしています。
 
 ## 起動
 
@@ -9,6 +9,15 @@ NHS England の Inpatients CCS を題材に、入院待機リストと選択的�
 [オンライン版](https://ontology-lab-pi.vercel.app) はログイン不要で、Windows の起動状態に関係なく開けます。オンライン版は合成データから始まり、予約・設定・実験・Trace を利用者全員で共有します。保存には非公開の Vercel Blob を使います。ローカルの `var/lab.sqlite` は別の世界として保持します。オンライン版では Gemini API は無効です。
 
 [製品対応表の図解](https://ontology-lab-pi.vercel.app/#platform/home) と [Ontology の構築図](https://ontology-lab-pi.vercel.app/#platform/model-guide) から、取り込んだデータが業務画面で使えるようになるまでの工程をたどれます。
+
+### スマホの Chrome にインストール
+
+[オンライン版](https://ontology-lab-pi.vercel.app)を Chrome で開きます。
+
+- Android では、アプリ内に「インストール」が表示されたら選びます。Chrome のメニューから「インストールしてショートカットを作成」→「インストール」と進むこともできます。 [Chrome ヘルプ（Android）](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DAndroid&hl=ja)
+- iPhone では、Chrome の共有メニューから「ホーム画面に追加」を選びます。 [Chrome ヘルプ（iPhone）](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DiOS&hl=ja)
+
+追加後はホーム画面の Ontology Lab アイコンから起動します。データの閲覧や業務操作にはインターネット接続が必要です。
 
 ### Windows
 
@@ -24,7 +33,7 @@ npm.cmd start
 
 ## 最初の実験
 
-1. **WORLD / DATA** で受け渡し図から担当を選び、判断が止まる条件と現在の元台帳を調べます。術前評価の不足や勤務表の変更が、導入後の予約判断にどう影響するかをたどれます。根拠と出典には公開資料の対象範囲とデータの区分があります。
+1. ホームの **導入前の現場を見る** から、受け渡し図の担当を選び、判断が止まる条件と現在の元台帳を調べます。術前評価の不足や勤務表の変更が、導入後の予約判断にどう影響するかをたどれます。根拠と出典には公開資料の対象範囲とデータの区分があります。
 2. **OPERATIONS** で Theatre Sessions の候補を選びます。臨床担当に切り替えてレビューし、予約担当で Scheduling Requests の依頼を確定します。待機リストと予約台帳も更新されます。
    - `Diary` で今後の日程を7日ずつ表示し、拠点・診療科・担当医を絞り込めます。手術枠を選ぶと、確定した症例の術前評価から待機経路を開けます。
    - 手術枠の課題を割り当てると、担当者の `Theatre Actions` に表示されます。対応をコメントで残し、解決、却下、または別担当に引き継げます。症例追加を解決する際は、依頼後にその枠で確定した予約を選びます。

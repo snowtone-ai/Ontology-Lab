@@ -1,15 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Callout, Dialog, DialogBody, DialogFooter, HTMLSelect, Icon, InputGroup, Tag, TextArea } from '@blueprintjs/core';
 import { bookingRequestReasons } from '../server/data.js';
 import { TheatreDiary } from './diary.jsx';
 import { OfferControls, OfferDetail, TaskControls, TaskDetail, TaskStatus, offerColumns } from './theatre.jsx';
-import { DataTable, EvidenceButton, Heading, Json, Kpis, Loading, PagedTable, Status, Subnav, pathwayColumns, useApi } from './ui.jsx';
+import { DataTable, EvidenceButton, focusOnCompact, Heading, Json, Kpis, Loading, PagedTable, Status, Subnav, pathwayColumns, useApi } from './ui.jsx';
 
 const subnav = [
   ['sessions', '手術セッション'], ['overview', '稼働状況'], ['diary', 'Diary'], ['pathways', '待機リスト'], ['poa', 'Pre-op'],
   ['alerts', 'Elective Alerts'], ['requests', 'Scheduling Requests'],
   ['theatreActions', 'Theatre Actions'], ['offers', 'Available Sessions'], ['writeback', 'Change Log'], ['bookings', '予約台帳'],
 ];
+const taskNames = { diary:'手術日程', poa:'術前評価', alerts:'待機リストの警告', requests:'予約依頼',
+  theatreActions:'手術枠の課題', offers:'振替募集', writeback:'変更申請' };
+const compactTasks = subnav.map(([id, label]) => [id, taskNames[id] ?? label]);
 const serviceOptions = ['', 'orthopaedics', 'general surgery', 'urology', 'ent', 'gynaecology', 'ophthalmology'];
 const sessionColumns = [
   ['id', 'リストID', s => s.id], ['date', '日時', s => s.date.slice(5).replace('-', '/') + ' · ' + s.slot],
@@ -206,6 +209,8 @@ export function SessionDetail({ id, ctx, initialPath }) {
   const selected = session.suggested.some(row => row.id === picked) ? picked : session.suggested[0]?.id ?? '';
   const row = session.suggested.find(p => p.id === selected);
   const reviewed = session.requests.some(r => r.objectId === selected && r.authorized);
+  const canReview = ctx.summary.availableRoles.review.includes(ctx.role);
+  const canBook = ctx.summary.availableRoles.book.includes(ctx.role);
   return <>
     <div className="detail-caption"><span className="eyebrow">Theatre Session</span><Tag minimal intent={session.availability ? 'success' : 'danger'}>{session.availability ? '稼働可' : '要対応'}</Tag></div>
     <h2>{session.id} <span className="detail-separator">/</span> {session.specialty}</h2>
@@ -230,9 +235,13 @@ export function SessionDetail({ id, ctx, initialPath }) {
       {row && <p className="muted small">{row.procedure} · RTT {row.weeks}週 · {row.overnight ? '入院枠使用' : '日帰り'} · {row.readiness}</p>}
       {reviewed && <p className="good small">臨床レビュー済み</p>}
     </> : <p className="muted">現在の制約に合う候補はありません。</p>}
+    {row && !(reviewed ? canBook : canReview) && <p className="action-context">
+      {reviewed ? '予約確定は予約担当が行います。' : '臨床レビューは臨床担当が行います。'}{' '}
+      <button type="button" className="text-button" onClick={() => document.getElementById('lab-role')?.focus()}>視点を切り替える</button>
+    </p>}
     <div className="actions">
-      <Button intent="primary" icon="tick" disabled={!row || ctx.busy} onClick={() => ctx.act({ kind: 'review', id: selected, session: id })}>臨床レビュー</Button>
-      <Button icon="calendar" disabled={!row || ctx.busy} onClick={() => ctx.act({ kind: 'book', id: selected, session: id })}>予約確定</Button>
+      <Button intent={!reviewed && canReview ? 'primary' : 'none'} icon="tick" disabled={!row || ctx.busy} onClick={() => ctx.act({ kind: 'review', id: selected, session: id })}>臨床レビュー</Button>
+      <Button intent={reviewed && canBook ? 'primary' : 'none'} icon="calendar" disabled={!row || ctx.busy} onClick={() => ctx.act({ kind: 'book', id: selected, session: id })}>予約確定</Button>
     </div>
     <div className="detail-foot">
       <Button variant="minimal" size="small" icon="clipboard" disabled={!session.review || ctx.busy}
@@ -258,6 +267,11 @@ export function Operations({ ctx }) {
   const staffList = useApi('staff?limit=50', ctx.version).data?.rows ?? [];
   const [selected, setSelected] = useState(null);
   const [priority, setPriority] = useState('P3');
+  const listPanel = useRef(null);
+  const detailPanel = useRef(null);
+  useEffect(() => {
+    if (ctx.target) focusOnCompact(detailPanel);
+  }, [modeTab, ctx.target]);
   const showServices = ctx.summary.preferences.workflow === 'Service worklists';
   const selectedId = typeof selected === 'object' ? selected?.id : selected;
   const isSessions = modeTab === 'sessions';
@@ -296,11 +310,11 @@ export function Operations({ ctx }) {
       <Button icon="flows" onClick={() => ctx.navigate('explorer')}>処理を追跡</Button>
       <EvidenceButton id="sussex" open={ctx.openEvidence} />
     </Heading>
-    <Kpis summary={ctx.summary} />
-    <Subnav tabs={subnav} current={modeTab} change={switchTab} label="Inpatients CCS モジュール" />
+    <Subnav tabs={subnav} compact={compactTasks} current={modeTab} change={switchTab} label="業務を選ぶ" />
+    <details className="stats-details"><summary>待機件数・予約数・稼働率を見る</summary><Kpis summary={ctx.summary} /></details>
     {modeTab === 'overview' ? <TheatreOverview ctx={ctx} staffList={staffList} /> :
       modeTab === 'diary' ? <TheatreDiary ctx={ctx} staffList={staffList} /> : <section className="split ops-split">
-      <div className="panel overview-list">
+      <div className="panel overview-list" ref={listPanel} tabIndex={-1}>
         <div className="panel-header">
           <div><h2>{subnav.find(([key]) => key === modeTab)[1]}</h2>
             <small>{isSessions ? 'Assisted Theatre Scheduling · 最大12週間' :
@@ -310,6 +324,10 @@ export function Operations({ ctx }) {
           </div>
           <Tag minimal intent="primary">合成データ</Tag>
         </div>
+        <p className="table-hint">行を選ぶと詳細が開きます。表は横にスクロールできます。</p>
+        {isSessions && <div className="filters starter-jump"><Button variant="minimal" icon="arrow-down" onClick={() => focusOnCompact(detailPanel)}>
+          {sessionId} の詳細へ
+        </Button></div>}
         <div className="filters">
           <InputGroup type="search" aria-label="ID・診療科を検索" placeholder="ID・診療科を検索" leftIcon="search" value={text} onChange={event => setText(event.target.value)} />
           {isPaths && !isPoa && <HTMLSelect aria-label="待機状態" value={filter} onChange={event => setFilter(event.target.value)}
@@ -335,6 +353,7 @@ export function Operations({ ctx }) {
           columns={order.map(id => columnChoices.find(([key]) => key === id)).filter(Boolean)}
           selected={isSessions ? sessionId : isRequests || isOffers || isTheatre || isWrites ? ctx.target : selectedId}
           onSelect={row => {
+            focusOnCompact(detailPanel);
             if (isRequests || isOffers || isSessions || isWrites) ctx.navigate('operations', modeTab, row.id);
             else if (isTheatre && row.kind === 'offer') ctx.navigate('operations', 'offers', row.id);
             else if (isTheatre && row.kind === 'task') ctx.navigate('operations', modeTab, row.id);
@@ -342,7 +361,8 @@ export function Operations({ ctx }) {
             else setSelected(isPaths ? row.id : row);
           }} />
       </div>
-      <aside className="panel detail" aria-label="業務詳細">
+      <aside className="panel detail" aria-label="業務詳細" ref={detailPanel} tabIndex={-1}>
+        <Button className="detail-jump" variant="minimal" icon="arrow-up" onClick={() => focusOnCompact(listPanel)}>一覧に戻る</Button>
         {isSessions ? <SessionDetail key={sessionId} id={sessionId} ctx={ctx} /> :
           isPaths ? <PathwayDetail id={selectedId ?? ctx.target} ctx={ctx} canRequest /> :
           isAlerts ? selected ? <>

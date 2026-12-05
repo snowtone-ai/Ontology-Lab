@@ -5,6 +5,8 @@ const success = page => expect(page.getByRole('status')).toContainText('操作�
 
 test('reviews, writes a booking, and traces both refusal and completion across workspaces', async ({ page }, testInfo) => {
   await page.goto('/');
+  await expect(page.getByRole('heading', { name:/手術予約の現場から.*Ontology を学ぶ/ })).toBeVisible();
+  await page.getByRole('link', { name:'業務画面を開く' }).click();
   await expect(page.getByRole('heading', { name:'Inpatient Care Coordination' })).toBeVisible();
   const detail = page.getByRole('complementary', { name:'業務詳細' });
   const candidate = await detail.getByRole('combobox').inputValue();

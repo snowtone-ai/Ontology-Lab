@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, HTMLSelect, Icon, Tag } from '@blueprintjs/core';
 import { Experiments } from './discovery.jsx';
-import { EvidenceButton, Heading, Json, Loading, PagedTable, Subnav, useApi } from './ui.jsx';
+import { EvidenceButton, focusOnCompact, Heading, Json, Loading, PagedTable, Subnav, useApi } from './ui.jsx';
 
 const traceTabs = [['all','すべての実行'], ['failed','失敗と権限拒否'], ['experiments','実験の保存・復元']];
 const mapped = {
@@ -87,6 +87,11 @@ function Replay({ trace, ctx }) {
 export function Explorer({ ctx }) {
   const tab = traceTabs.some(([id]) => id === ctx.tab) ? ctx.tab : 'all';
   const [selected, setSelected] = useState(null);
+  const runs = useRef(null);
+  const replay = useRef(null);
+  useEffect(() => {
+    if (ctx.target) focusOnCompact(replay);
+  }, [ctx.target]);
   const latest = useApi('traces?limit=1' + (tab === 'failed' ? '&filter=failure' : ''), ctx.version);
   const id = ctx.target ?? selected ?? latest.data?.rows[0]?.id;
   const { data:trace, error } = useApi(id ? 'trace/' + id : null, ctx.version);
@@ -97,14 +102,15 @@ export function Explorer({ ctx }) {
     </Heading>
     <Subnav tabs={traceTabs} current={tab} label="システム追跡" change={v => {setSelected(null);ctx.navigate('explorer',v);}} />
     {tab === 'experiments' ? <Experiments ctx={ctx} /> : <div className="explorer-grid split">
-      <section className="panel"><div className="panel-header"><div><h2>実行履歴</h2><small>Trace ID で選択</small></div></div>
+      <section className="panel" ref={runs} tabIndex={-1}><div className="panel-header"><div><h2>実行履歴</h2><small>確認する実行を選ぶと処理の流れを表示します。</small></div></div>
         <PagedTable route="traces" query={{filter:tab === 'failed' ? 'failure' : 'all'}} version={ctx.version}
           columns={[
             ['id','実行', row => <><strong>{row.kind}</strong><small className="mono trace-id">{row.id.slice(0, 8)}</small></>],
             ['ok','結果', row => <Tag minimal intent={row.ok ? 'success' : 'danger'}>{row.ok ? '成功' : '失敗'}</Tag>],
-          ]} selected={id} onSelect={row => {setSelected(row.id);ctx.navigate('explorer',tab,row.id);}} />
+          ]} selected={id} onSelect={row => {setSelected(row.id);ctx.navigate('explorer',tab,row.id);focusOnCompact(replay);}} />
       </section>
-      <section className="panel">
+      <section className="panel" ref={replay} tabIndex={-1} aria-label="処理の詳細">
+        <Button className="detail-jump" variant="minimal" icon="arrow-up" onClick={() => focusOnCompact(runs)}>実行履歴に戻る</Button>
         {trace ? <Replay key={id} trace={trace} ctx={ctx} /> : error ? <Loading error={error} /> : <div className="empty muted">確認する処理を選択してください。</div>}
       </section>
     </div>}

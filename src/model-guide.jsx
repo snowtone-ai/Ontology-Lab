@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Button, Icon, Tag } from '@blueprintjs/core';
 import { products } from './evidence.js';
 import { actionFlows, bookingExample, buildRecipe, modelObjects } from './model-guide-data.js';
-import { EvidenceButton, Subnav } from './ui.jsx';
+import { CompactPicker, EvidenceButton, Subnav } from './ui.jsx';
 
 const productPhases = [
   ['取り込む', '元データ → 整形済みの行', 'database', ['connection', 'datasets', 'pipeline']],
@@ -87,8 +87,10 @@ function BuildSteps({ ctx, current }) {
   const setCurrent = index => ctx.navigate('platform','model-guide',index ? 'build-' + (index + 1) : 'build');
   const step = buildRecipe[current];
   return <>
-    <p>合成 EPR の履歴行から、現行の経路に対する変更申請を作ります。登録は「視点（ロール）」を FDE に変更して行います。作成した型がある場合は再利用できます。</p>
-    <ol className="recipe-steps" aria-label="Ontology を作る順番">
+    <p>EPR の履歴行から変更申請を作る5手順です。型を登録するには、視点を「FDE」に切り替えます。</p>
+    <CompactPicker label="構築手順を選ぶ" current={String(current)} change={index => setCurrent(Number(index))}
+      options={buildRecipe.map(({ title }, index) => [String(index), (index + 1) + ' / ' + buildRecipe.length + '　' + title])} />
+    <ol className="recipe-steps step-index" aria-label="Ontology を作る順番">
       {buildRecipe.map(({title}, index) => <li key={title}>
         <button type="button" aria-current={current === index ? 'step' : undefined} onClick={() => setCurrent(index)}>
           <span>{index + 1}</span><strong>{title}</strong>
@@ -104,6 +106,7 @@ function BuildSteps({ ctx, current }) {
       <div className="actions">
         <OpenScreen ctx={ctx} primary route={step.route} />
         {current === 1 && <OpenScreen ctx={ctx} route={['重複解決の設定を確認','platform','pipeline']} />}
+        {current > 0 && <Button variant="minimal" icon="chevron-left" onClick={() => setCurrent(current - 1)}>前の手順</Button>}
         {current < buildRecipe.length - 1 && <Button onClick={() => setCurrent(current + 1)}>次の手順</Button>}
       </div>
     </div>
@@ -139,9 +142,12 @@ export function ModelGuide({ ctx }) {
   const recipeIndex = buildRecipe.findIndex((_, index) => ctx.target === 'build-' + (index + 1));
   const tab = recipeIndex >= 0 ? 'build' : guideTabs.some(([id]) => id === ctx.target) ? ctx.target : 'structure';
   return <section className="panel detail model-guide">
-    <div className="detail-caption"><Tag minimal>RECONSTRUCTED</Tag><EvidenceButton id="inputSpec" open={ctx.openEvidence} /></div>
-    <p className="muted">Ontology Lab の実装を、初期の合成データで説明します。NHS の公開入力仕様を参照しています。各 Trust の内部構成や設計判断は公開資料から確定できません。</p>
     <Subnav tabs={guideTabs} current={tab} change={value => ctx.navigate('platform','model-guide',value)} label="Ontology 設計図" />
     {tab === 'structure' ? <ObjectDiagram ctx={ctx} /> : tab === 'build' ? <BuildSteps ctx={ctx} current={Math.max(0,recipeIndex)} /> : <ActionDiagram ctx={ctx} />}
+    <details className="model-extension">
+      <summary>この構築例の範囲と出典</summary>
+      <p><Tag minimal>RECONSTRUCTED</Tag> Ontology Lab の実装を、初期の合成データで説明します。NHS の公開入力仕様を参照しています。各 Trust の内部構成や設計判断は公開資料から確定できません。</p>
+      <div className="actions"><EvidenceButton id="design" open={ctx.openEvidence} /><Button variant="minimal" icon="citation" onClick={() => ctx.openEvidence('inputSpec')}>公開入力仕様</Button></div>
+    </details>
   </section>;
 }

@@ -161,3 +161,14 @@ Workshopで待機中の経路と件数を表示する下書きを作り、公開
 - [Ontology Lab](https://ontology-lab-pi.vercel.app) を Vercel Hobby に配信。認証情報を持たない新規 Chrome セッションでトップページと業務詳細を表示し、トップページ、`/index.html`、サマリー API、既存の Trace が HTTP 200 になることを確認した。
 - ログイン廃止前の本番では、FDE のデータ取込と別セッションでの 4,200 件の取得を確認した。同じリビジョンへの並行書き込みでは一方が成功し、もう一方は HTTP 409。異なるオリジンからの書き込みが HTTP 403 になることはログイン廃止後にも確認した。
 - 本番版のデータは合成データから開始し、非公開 Blob に保存する。Gemini は本番版で無効。Windows の SQLite と Gemini の検証結果は上記のローカル版を対象とする。
+
+## PWA と画面再設計の根拠
+
+| 設計課題 | 調査結果と採用した設計 |
+|---|---|
+| 最初に何を見るか | タイトルの大きさ、要素のまとまり、主操作のコントラストで視線の順序を示す。ホームは「手術予約から学ぶ」という目的、開始操作、三つの学習段階の順に置いた。業務ではレビューの有無と視点に応じて次の主操作を示す。 [NN/g の視覚原則](https://www.nngroup.com/articles/principles-visual-design/) · [Kelley Gordon の YouTube 解説](https://www.youtube.com/watch?v=8OTbyWndY9M) · [NN/g の視線計測](https://www.nngroup.com/articles/layer-cake-pattern-scanning/) · [GOV.UK Design System の Button](https://design-system.service.gov.uk/components/button/) |
+| 学習時に一度に読む量 | 説明を操作の近くに配置し、学習者が自分のペースで進める単位に分ける。構築ガイドは選択中の一手順で、元データ、設計判断、対応画面を見せる。稼働指標、製品一覧、技術例の出典は名前の付いた開閉欄に置く。 [Mayer・Moreno の実験研究](https://arctraining.github.io/instructor-training/files/papers/mayer-reduce-cognitive-load-2003.pdf) · [Jakob Nielsen の段階的開示](https://www.nngroup.com/articles/progressive-disclosure/) · [NN/g の LinkedIn 投稿](https://www.linkedin.com/posts/nielsen-norman-group_progressive-disclosure-video-activity-6956269246360297473-WfCu) · [W3C の手順設計](https://www.w3.org/WAI/WCAG2/supplemental/patterns/o4p07-step-instructions/) |
+| スマホと PC の操作 | スマホは主要な入口を下部に固定し、PC は分類した全モードと一覧・詳細を並べる。表や処理図の横スクロールをその領域に収め、狭い画面で選択した行から詳細に移動し、一覧へ戻れるようにした。主なタップ領域は44 CSS px以上を目安にした。 [Google の適応型ナビゲーション](https://developer.android.com/develop/ui/views/layout/build-responsive-navigation) · [NN/g のナビゲーション調査](https://www.nngroup.com/articles/hamburger-menus/) · [WCAG 2.2](https://www.w3.org/TR/WCAG22/) |
+| ホーム画面でのアイコン識別 | Object と Link を、太い線でつないだ三つの点に絞った。文字を使わず、アプリと同じ濃紺・ミントを用いた。通常表示用と、中央半径40%に記号が収まる Android のマスク対応版を用意した。 [Michael Flarup のデザイン実例](https://www.smashingmagazine.com/2017/01/designing-better-app-icons/) · [Flarup の YouTube 講演](https://www.youtube.com/watch?v=nqK1ROWEiJk) · [Apple のデザイナー講演と全文記録](https://developer.apple.com/videos/play/wwdc2017/822/) · [Chrome の maskable icon ガイド](https://web.dev/articles/maskable-icon) |
+
+YouTube は公開説明と同じ発表者の一次資料で照合した。学習者の認知負荷の変化はユーザー調査で未測定。Chrome PWA のインストール条件と業務データの扱いは別に確認した。業務操作とデータ取得には接続が必要で、接続が切れた再起動時は再試行画面を表示する。 [Chrome のインストール条件](https://web.dev/articles/install-criteria)

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, Callout, Icon, NonIdealState, Spinner, Tag } from '@blueprintjs/core';
+import { Button, Callout, HTMLSelect, Icon, NonIdealState, Spinner, Tag } from '@blueprintjs/core';
 import { labClient } from '../sdk/client.js';
 import { evidence } from './evidence.js';
 
@@ -56,9 +56,27 @@ export function Heading({ eyebrow, title, description, children }) {
   </div>{children && <div className="heading-actions">{children}</div>}</header>;
 }
 
-export function Subnav({ tabs, current, change, label }) {
-  return <nav className="subnav" aria-label={label}>{tabs.map(([id, name]) =>
-    <button type="button" key={id} className={current === id ? 'selected' : ''} aria-current={current === id ? 'page' : undefined} onClick={() => change(id)}>{name}</button>)}</nav>;
+export function CompactPicker({ label, options, current, change }) {
+  return <label className="compact-field">{label}
+    <HTMLSelect fill value={current} options={options.map(([value, label]) => ({ value, label }))} onChange={event => change(event.target.value)} />
+  </label>;
+}
+
+export function Subnav({ tabs, current, change, label, compact }) {
+  return <>
+    {compact && <CompactPicker label={label} options={compact} current={current} change={change} />}
+    <nav className={compact ? 'subnav subnav-wide' : 'subnav'} aria-label={label}>{tabs.map(([id, name]) =>
+      <button type="button" key={id} className={current === id ? 'selected' : ''} aria-current={current === id ? 'page' : undefined} onClick={() => change(id)}>{name}</button>)}</nav>
+  </>;
+}
+
+export function focusOnCompact(ref) {
+  if (window.matchMedia('(max-width: 930px)').matches) {
+    requestAnimationFrame(() => {
+      ref.current?.focus({ preventScroll:true });
+      ref.current?.scrollIntoView({ block:'start' });
+    });
+  }
 }
 
 export function Json({ value }) {

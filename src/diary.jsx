@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button, HTMLSelect } from '@blueprintjs/core';
 import { specialties } from '../server/data.js';
-import { DataTable, EvidenceButton, Loading, useApi } from './ui.jsx';
+import { DataTable, EvidenceButton, focusOnCompact, Loading, useApi } from './ui.jsx';
 
 const formatDate = new Intl.DateTimeFormat('ja-JP', { month:'numeric', day:'numeric', weekday:'short', timeZone:'UTC' });
 const slotLabels = { AM:'午前', PM:'午後' };
@@ -13,13 +13,15 @@ export function TheatreDiary({ ctx, staffList }) {
   const [specialty, setSpecialty] = useState('');
   const [staff, setStaff] = useState('');
   const [picked, setPicked] = useState('');
+  const weekPanel = useRef(null);
+  const diaryDetail = useRef(null);
   const query = new URLSearchParams({ week, site, specialty, staff });
   const { data, error } = useApi('diary?' + query, ctx.version);
   const selected = data?.sessions.find(row => row.id === picked) ?? data?.sessions[0];
   const cells = Map.groupBy(data?.sessions ?? [], row => row.date + '/' + row.slot);
   const changeWeek = value => { setWeek(value); setPicked(''); };
   return <section className="split ops-split">
-    <div className="panel">
+    <div className="panel" ref={weekPanel} tabIndex={-1}>
       <div className="panel-header"><div><h2>Theatre Diary</h2><small>手術枠の予約、術前評価、担当医の勤務状況</small></div>
         <EvidenceButton id="diary" open={ctx.openEvidence} /></div>
       <div className="filters">
@@ -35,13 +37,14 @@ export function TheatreDiary({ ctx, staffList }) {
         <HTMLSelect aria-label="担当医" value={staff} onChange={e => setStaff(e.target.value)}
           options={[{value:'',label:'全担当医'}, ...staffList.map(({ id }) => ({value:id,label:id}))]} />
       </div>
+      <p className="table-hint">日程を横にスクロールして手術枠を選びます。</p>
       {data ? <div className="table-scroll" role="region" tabIndex={0} aria-label="週間日程。横にスクロールできます">
         <table className="diary" aria-label="午前・午後別の7日間の手術枠">
           <thead><tr><th scope="col">時間帯</th>{data.dates.map(date => <th scope="col" key={date}><time dateTime={date}>{formatDate.format(new Date(date))}</time></th>)}</tr></thead>
           <tbody>{Object.entries(slotLabels).map(([slot,label]) => <tr key={slot}>
             <th scope="row">{label}</th>{data.dates.map(date => <td key={date}>
               {(cells.get(date + '/' + slot) ?? []).map(row => <button key={row.id} type="button" className="diary-session"
-                aria-label={`${row.id} ${row.theatre} ${row.staff ?? '担当医未照合'}`} aria-pressed={row.id === selected?.id} onClick={() => setPicked(row.id)}>
+                aria-label={`${row.id} ${row.theatre} ${row.staff ?? '担当医未照合'}`} aria-pressed={row.id === selected?.id} onClick={() => { setPicked(row.id); focusOnCompact(diaryDetail); }}>
                 <strong>{row.id}</strong><span>{row.theatre} · {row.staff ?? '未照合'}</span>
                 <span>{row.planned}/{row.minutes}分</span><span className={sessionStatus(row) === '稼働可' ? 'good' : 'detail-issue'}>{sessionStatus(row)}</span>
               </button>)}
@@ -50,7 +53,8 @@ export function TheatreDiary({ ctx, staffList }) {
         </table>
       </div> : <Loading error={error} />}
     </div>
-    <aside className="panel detail" aria-label="手術日程の詳細">
+    <aside className="panel detail" aria-label="手術日程の詳細" ref={diaryDetail} tabIndex={-1}>
+      <Button className="detail-jump" variant="minimal" icon="arrow-up" onClick={() => focusOnCompact(weekPanel)}>週間日程に戻る</Button>
       {selected ? <DiaryDetail key={selected.id} id={selected.id} ctx={ctx} /> : data && <div className="empty muted">この期間と条件に合う手術枠はありません。</div>}
     </aside>
   </section>;

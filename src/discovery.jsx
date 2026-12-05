@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnchorButton, Button, Callout, HTMLSelect, Icon, InputGroup, Tag } from '@blueprintjs/core';
 import { evidence } from './evidence.js';
-import { Confirm, DataTable, EvidenceBody, EvidenceButton, Heading, Json, Loading, PagedTable, Subnav, useApi } from './ui.jsx';
+import { CompactPicker, Confirm, DataTable, EvidenceBody, EvidenceButton, focusOnCompact, Heading, Json, Loading, PagedTable, Subnav, useApi } from './ui.jsx';
 
 const worldTabs = [['workflow','導入前の業務'], ['staff','組織・人員'], ['theatres','手術室・設備'], ['beds','病床'], ['compare','導入前後を比較']];
 const fieldWork = {
@@ -31,6 +31,7 @@ export function World({ ctx }) {
   };
   return <>
     <Heading eyebrow="BEFORE / FIELD OPERATIONS" title="導入前の現場" description="一つの予約を決めるまでに、誰がどの資料を見ていたか。">
+      <AnchorButton href="#data" icon="database" intent="primary">元データを調べる</AnchorButton>
       <EvidenceButton id="kingston" open={ctx.openEvidence} />
     </Heading>
     <Subnav tabs={worldTabs} current={current} change={tab => ctx.navigate('world', tab)} label="現場" />
@@ -167,6 +168,17 @@ export function DataMode({ ctx, plain = false }) {
   const table = Object.hasOwn(stages, ctx.tab) ? ctx.tab : 'epr';
   const [selected, setSelected] = useState(ctx.target ?? null);
   const [filter, setFilter] = useState('');
+  const [lastRoute, setLastRoute] = useState([table, ctx.target]);
+  if (lastRoute[0] !== table || lastRoute[1] !== ctx.target) {
+    setLastRoute([table, ctx.target]);
+    setSelected(ctx.target ?? null);
+    setFilter('');
+  }
+  const dataList = useRef(null);
+  const record = useRef(null);
+  useEffect(() => {
+    if (ctx.target) focusOnCompact(record);
+  }, [ctx.target]);
   const result = useApi(selected && 'raw?table=' + table + '&q=' + encodeURIComponent(selected), ctx.version);
   const row = result.data?.rows.find(item => (item.row ?? item.id) === selected);
   const edit = {
@@ -179,20 +191,28 @@ export function DataMode({ ctx, plain = false }) {
   }[table];
   const preview = useApi('raw?table=' + table + '&limit=1', ctx.version).data?.rows[0];
   const columns = preview ? Object.keys(preview).slice(0, 9).map(key => [key, key]) : [];
+  const chooseSource = key => {
+    if (key !== table || ctx.target) return ctx.navigate('data', key);
+    setSelected(null);
+    setFilter('');
+  };
   return <>
     {!plain && <Heading eyebrow="BEFORE / DATA FRAGMENTATION" title="分断されたデータ" description="ソースの主キー、更新頻度、履歴と不整合を調べる。"><EvidenceButton id="dpia" open={ctx.openEvidence} /></Heading>}
+    <CompactPicker label="元データを選ぶ" current={table} change={chooseSource}
+      options={Object.entries(stages).map(([key, source]) => [key, source.name])} />
     <div className="data-split split">
       <section className="panel source-list"><div className="panel-header"><h2>ソース</h2></div>
-      {Object.entries(stages).map(([key, source]) => <button key={key} className={key === table ? 'selected' : ''} onClick={() => {
-        setSelected(null); setFilter(''); ctx.navigate('data', key);
-      }}><Icon icon="database" size={15} /><span>{source.name}<small>{source.rows.toLocaleString()} 行</small></span></button>)}</section>
-      <section className="panel"><div className="panel-header"><div><h2>{stages[table].name}</h2><small>{stages[table].owner} · {stages[table].cadence}</small></div><Tag minimal>SYNTHETIC</Tag></div>
+      {Object.entries(stages).map(([key, source]) => <button key={key} className={key === table ? 'selected' : ''} aria-current={key === table ? 'page' : undefined}
+        onClick={() => chooseSource(key)}><Icon icon="database" size={15} /><span>{source.name}<small>{source.rows.toLocaleString()} 行</small></span></button>)}</section>
+      <section className="panel" ref={dataList} tabIndex={-1}><div className="panel-header"><div><h2>{stages[table].name}</h2><small>{stages[table].owner} · {stages[table].cadence}</small></div><Tag minimal>SYNTHETIC</Tag></div>
         <div className="filters"><InputGroup type="search" aria-label="ソースを検索" leftIcon="search" placeholder="ID・値を検索" value={filter} onChange={e => setFilter(e.target.value)} />
           <Tag minimal>主キー {stages[table].key}</Tag>
           <AnchorButton icon="download" href={'/api/export?table=' + table} download>CSV</AnchorButton></div>
-        <PagedTable route="raw" query={{ table, q:filter }} version={ctx.version} columns={columns}
-          selected={selected} onSelect={item => setSelected(item.row ?? item.id)} /></section>
-      <aside className="panel detail"><h2>元レコード</h2>
+        <PagedTable key={table} route="raw" query={{ table, q:filter }} version={ctx.version} columns={columns}
+          selected={selected} onSelect={item => { setSelected(item.row ?? item.id); focusOnCompact(record); }} /></section>
+      <aside className="panel detail" ref={record} tabIndex={-1} aria-label="元レコード">
+        <Button className="detail-jump" variant="minimal" icon="arrow-up" onClick={() => focusOnCompact(dataList)}>一覧に戻る</Button>
+        <h2>元レコード</h2>
         {row ? <><Json value={row} />{edit && <label className="field">{edit[0]}<Html value={String(edit[2])}
           values={edit[1].map(([value,label]) => [String(value),label])}
           change={v => ctx.act({ kind:'edit', table, id:selected, value:edit[1].find(([value]) => String(value) === v)[0] })} /></label>}</>
@@ -222,10 +242,12 @@ export function Deployment({ ctx }) {
     <Heading eyebrow="DEPLOYMENT / USE CASE LIFECYCLE" title="現場理解から業務設計へ" description="Deployment Strategist と FDE の視点で、一連の判断を実装と検証につなぐ。">
       <EvidenceButton id="roles" open={ctx.openEvidence} />
     </Heading>
-    <div className="split"><section className="panel">
+    <CompactPicker label="導入の段階を選ぶ" current={id} change={key => ctx.navigate('deployment', key)}
+      options={deploymentSteps.map(([key, name], index) => [key, (index + 1) + '. ' + name])} />
+    <div className="split"><section className="panel step-index">
       <div className="panel-header"><h2>導入プロジェクト</h2><Tag minimal>RECONSTRUCTED</Tag></div>
       <ol className="workflow selectable">{deploymentSteps.map(([key, name, task], index) => <li key={key} className={id === key ? 'active' : ''}>
-        <span>{index + 1}</span><button type="button" onClick={() => ctx.navigate('deployment', key)}><strong>{name}</strong><small>{task}</small></button>
+        <span>{index + 1}</span><button type="button" aria-current={id === key ? 'step' : undefined} onClick={() => ctx.navigate('deployment', key)}><strong>{name}</strong><small>{task}</small></button>
       </li>)}</ol></section>
       <section className="panel detail"><div className="detail-caption"><span className="eyebrow">{label}</span><EvidenceButton id={evidenceId} open={ctx.openEvidence} /></div>
         <h2>{title}</h2><p>{detail}</p>
@@ -238,7 +260,7 @@ export function Deployment({ ctx }) {
           <div><dt>Theatre Session → Booking</dt><dd>1 : N</dd></div><div><dt>Pathway → Change Log</dt><dd>1 : N</dd></div></dl>}
         <div className="actions"><Button intent="primary" icon="arrow-right" onClick={() => ctx.navigate(mode, tab)}>この段階を操作する</Button>
           {id === 'model' && <Button icon="diagram-tree" onClick={() => ctx.navigate('platform','model-guide','build')}>Ontology の構築手順を開く</Button>}</div>
-        <hr /><EvidenceBody entry={evidence[evidenceId]} open={ctx.openEvidence} />
+        <details><summary>判断の根拠と出典を見る</summary><EvidenceBody entry={evidence[evidenceId]} open={ctx.openEvidence} /></details>
       </section>
     </div>
   </>;

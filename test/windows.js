@@ -58,7 +58,7 @@ try {
   browser = await chromium.launch({ channel:'chrome' });
   const page = await browser.newPage({ viewport:{ width:1440, height:960 }, reducedMotion:'reduce' });
   measurements.mainTableMs = await duration(async () => {
-    await page.goto(origin);
+    await page.goto(origin + '/#operations');
     await page.getByRole('button', { name:'リストID L-001', exact:true }).waitFor();
     await page.getByRole('button', { name:'臨床レビュー', exact:true }).waitFor();
   });
@@ -96,7 +96,7 @@ try {
   await page.getByRole('heading', { name:'AIP Logic', exact:true }).waitFor();
   await page.screenshot({ path:resolve(directory, 'aip.png'), fullPage:true });
   const mobile = await browser.newPage({ viewport:{ width:390, height:844 }, reducedMotion:'reduce' });
-  await mobile.goto(origin);
+  await mobile.goto(origin + '/#operations');
   await mobile.getByRole('button', { name:'臨床レビュー', exact:true }).waitFor();
   assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'mobile body overflows');
   await mobile.screenshot({ path:resolve(directory, 'compact.png'), fullPage:true });

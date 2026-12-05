@@ -8,7 +8,7 @@ import { bookingExample } from './model-guide-data.js';
 import { ModelGuide, ProductMap } from './model-guide.jsx';
 import { PathwayDetail } from './operations.jsx';
 import { RegisteredLinks, RegisteredObjects, RegisteredTypes } from './ontology.jsx';
-import { DataTable, EvidenceButton, Heading, Json, Loading, PagedTable, pathwayColumns, useApi } from './ui.jsx';
+import { CompactPicker, DataTable, EvidenceButton, Heading, Json, Loading, PagedTable, pathwayColumns, useApi } from './ui.jsx';
 import { Workshop } from './workshop.jsx';
 
 const settings = {
@@ -304,15 +304,20 @@ export function Platform({ ctx }) {
   };
   return <>
     <Heading eyebrow="PLATFORM / FOUNDRY REFERENCE PROJECT" title={title} description={description}>
-      <EvidenceButton id={root} open={ctx.openEvidence} />{tab === 'ai' && <EvidenceButton id="aipDesign" open={ctx.openEvidence} />}
+      {tab !== 'model-guide' && <EvidenceButton id={root} open={ctx.openEvidence} />}{tab === 'ai' && <EvidenceButton id="aipDesign" open={ctx.openEvidence} />}
     </Heading>
+    <details className="compact-resources">
+      <summary>別の製品・ガイドを開く</summary>
+      <CompactPicker label="構築ガイド・製品を選ぶ" current={tab} change={id => ctx.navigate('platform', id)}
+        options={[[ 'model-guide','Ontology の構築図' ], ...products.map(([,name,,id]) => [id,name])]} />
+    </details>
     <div className="platform-grid split">
       <aside className="panel source-list"><div className="panel-header"><h2>リソース</h2></div>
-        <div><button className={tab === 'model-guide' ? 'selected' : ''} onClick={() => ctx.navigate('platform','model-guide')}>
+        <div><button className={tab === 'model-guide' ? 'selected' : ''} aria-current={tab === 'model-guide' ? 'page' : undefined} onClick={() => ctx.navigate('platform','model-guide')}>
           <Icon icon="diagram-tree" size={14} /><span>Ontology の構築図</span>
         </button></div>
         {products.map(([state, name, , id, source]) => <div key={id}>
-          <button className={id === tab ? 'selected' : ''} onClick={() => ctx.navigate('platform',id)}>
+          <button className={id === tab ? 'selected' : ''} aria-current={id === tab ? 'page' : undefined} onClick={() => ctx.navigate('platform',id)}>
             <Icon icon={['pipeline','connection','lineage'].includes(id) ? 'flows' : id === 'ai' ? 'flash' : 'application'} size={14} />
             <span>{name}{state === '部分' && <small title={evidence[source].title}>部分対応</small>}</span>
           </button>
